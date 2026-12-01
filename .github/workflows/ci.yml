@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: ESLint + dependency-cruiser
+        run: npm run check
+      - name: Тести домену й сервісів
+        run: npm test
+      - run: npm run build
+      - name: E2E (Playwright, Chrome)
+        run: npm run test:e2e
+        env:
+          CI: true

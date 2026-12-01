@@ -1,0 +1,31 @@
+import js from '@eslint/js';
+import globals from 'globals';
+
+// Шари, що мають працювати в Node без браузера: лише вбудовані об'єкти мови.
+// dependency-cruiser бачить імпорти, але не глобальні змінні (window, document, process),
+// тому заборону браузерних і Node API для цих шарів забезпечує no-undef.
+const PURE_LAYERS = ['src/domain/**/*.js', 'src/ports/**/*.js', 'src/app/**/*.js'];
+const BROWSER_CODE = ['src/adapters/**/*.js', 'src/ui/**/*.js', 'src/main.js'];
+
+export default [
+  {
+    ignores: ['dist/', 'coverage/', 'playwright-report/', 'test-results/', 'test/fixtures/'],
+  },
+  js.configs.recommended,
+  {
+    files: PURE_LAYERS,
+    languageOptions: { globals: {} },
+  },
+  {
+    files: BROWSER_CODE,
+    languageOptions: { globals: globals.browser },
+  },
+  {
+    files: ['test/**/*.js', 'e2e/**/*.js', '*.config.js'],
+    languageOptions: { globals: globals.node },
+  },
+  {
+    files: ['**/*.cjs'],
+    languageOptions: { sourceType: 'commonjs', globals: globals.node },
+  },
+];

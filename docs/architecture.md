@@ -1,0 +1,123 @@
+# Архітектура
+
+## Платформа
+Веб-застосунок, що працює офлайн (PWA), у Chrome/Edge, JavaScript. Обґрунтування: ADR-0001.
+
+## Шари (гексагональна архітектура)
+
+```mermaid
+flowchart TB
+  UI["UI — src/ui<br/>Бібліотека · Імпорт/перевірка · Практика · Тюнер · Журнал"]
+  APP["Сервіси застосунку — src/app<br/>ImportTab · ManageSongs · Practice · Record · Progress"]
+  DOM["Домен — src/domain (чисті функції)<br/>модель табу · складність · порівняння нот · підсумок · нота↔частота"]
+  PORTS["Порти — src/ports<br/>TabSource · SongRepo · TabRepo · NoteRepo · SessionLog<br/>RecordingStore · PitchStream · Recorder · Clock · TabRenderer"]
+  AD["Адаптери — src/adapters<br/>PdfTabParser(pdf.js) · AsciiTabParser · IndexedDB · OPFS<br/>WebAudio+AudioWorklet(YIN) · MediaRecorder · AudioContext-метроном · рендерер"]
+  UI --> APP
+  APP --> DOM
+  APP --> PORTS
+  AD -. реалізують .-> PORTS
+  AD --> DOM
+```
+
+### Правила залежностей (перевіряє dependency-cruiser)
+| Шар | Може імпортувати |
+|---|---|
+| `src/domain` | нічого |
+| `src/ports` | `domain` (лише типи/моделі) |
+| `src/app` | `domain`, `ports` |
+| `src/adapters` | `domain`, `ports`, зовнішні бібліотеки, браузерні API |
+| `src/ui` | `app` (і точка збирання `src/main.js`, де адаптери під'єднуються до сервісів) |
+
+Адаптери під'єднуються до сервісів в одному місці, у точці збирання `src/main.js`: залежності передаються явно (DI через конструктор або фабрику). Для тестів є адаптери в пам'яті.
+
+## Модель даних (домен)
+```
+Song { id, title, artist, status: 'learning'|'learned', level: 1..100, tabId, sourceFileId, createdAt }
+Tab  { id, schemaVersion, sourceHash, tuning: [E2,A2,D3,G3,B3,E4], tempo?: BPM, timeSignature?: [4,4],
+       bars: Bar[] }
+Bar  { index, events: Event[] }
+Event{ index, notes: Note[] }              // одночасні ноти = одна подія
+Note { string: 1..6, fret: 0..24, techniques: Technique[] }   // 1 = найтонша (E4)
+Technique = 'slide'|'hammer'|'pull'|'bend'|'harmonic'|'mute'|'ghost'|...
+FragmentNote { id, songId, fromBar, toBar, text }
+Recording    { id, songId, startedAt, durationMs, file, finalized: boolean }
+SessionEvent { id, songId, at, type: 'attempt-finished', bpmPercent, fromBar, toBar,
+               accuracy, mistakes, problemBars[] }
+```
+
+## Сховища
+| Дані | Де | Формат | Єдиний записувач |
+|---|---|---|---|
+| Оригінали (PDF, txt) | OPFS `/sources/{hash}.{ext}` | файл | ImportTab |
+| Розібрані таби | IndexedDB `tabs` | JSON + `schemaVersion` + `sourceHash` | ImportTab |
+| Пісні | IndexedDB `songs` | об'єкт | ManageSongs |
+| Нотатки | IndexedDB `notes` | FragmentNote | ManageSongs |
+| Аудіозаписи | OPFS `/recordings/{id}.webm` | файл, дописується частинами | Recorder |
+| Метадані записів | IndexedDB `recordings` | Recording | Record |
+| Журнал занять | IndexedDB `sessions` | SessionEvent, лише додавання | Practice |
+| Налаштування | IndexedDB `settings` | стрій, допуски, A4 | UI (Settings) |
+
+## Потоки даних
+
+### 1. Імпорт табу
+```mermaid
+sequenceDiagram
+  participant U as Користувачка
+  participant I as ImportTab
+  participant P as PdfTabParser (pdf.js)
+  participant S as Schema (ajv)
+  participant D as Домен
+  participant R as Repos/OPFS
+  U->>I: обрала PDF
+  I->>R: зберегти оригінал (OPFS)
+  I->>P: розібрати
+  P-->>I: сирий таб (струна за y, порядок за x, такти, техніки, темп)
+  I->>S: перевірити схемою
+  S-->>I: ок / всі помилки разом
+  I-->>U: екран перевірки (назва, виправлення)
+  U->>I: підтвердила
+  I->>D: обчислити складність
+  I->>R: зберегти Tab + Song
+```
+
+### 2. Практика (режим «слухаю»)
+```
+Мікрофон → AudioWorklet (окремий потік) → YIN → PitchEvent{midi, confidence, t}
+→ Practice → domain.match(expected, event) → {hit|miss|skip} → UI (колір, курсор)
+→ кінець спроби → domain.summarize → SessionLog.append(SessionEvent)
+```
+
+### 3. Запис
+```
+Мікрофон → MediaRecorder(timeslice 1 с) → дописування в OPFS → «Стоп» → recordings.finalized = true
+Запуск застосунку → знайти finalized=false → відновити зі збережених частин
+```
+
+### 4. Тюнер
+Той самий PitchStream → найближча струна → відхилення в центах → UI.
+
+### 5. Метроном
+Кліки плануються за `AudioContext.currentTime` з наперед заданим вікном (ADR-0007).
+
+### 6. Прогрес
+`SessionLog` → чиста функція підрахунку → статистика по пісні. Окремої таблиці статистики немає (ADR-0008).
+
+## Зовнішні залежності
+| Залежність | Навіщо | Статус |
+|---|---|---|
+| Vite, vite-plugin-pwa | збирання, офлайн | — |
+| pdfjs-dist | текст PDF із координатами (працює і в Node, тож парсер тестується без браузера) | Apache-2.0 |
+| ajv | JSON Schema | — |
+| idb | обгортка IndexedDB | — |
+| alphaTab | рендеринг табу; читання .gp для еталона | **перевірити ліцензію** |
+| власний YIN | розпізнавання висоти звуку | запасний план: `pitchy` — **перевірити наявність і ліцензію** |
+| node:test | тести домену й сервісів | вбудовано в Node 22 |
+| Playwright | E2E, фейковий мікрофон (`--use-fake-device-for-media-stream`, `--use-file-for-fake-audio-capture`) | — |
+| ESLint (+ `@eslint/js`, `globals` для flat-конфігу), dependency-cruiser | стиль, правила шарів; ESLint `no-undef` забороняє браузерні/Node API у `domain`, `ports`, `app` | — |
+
+Середовище: Node 22.14, npm 10.9, git 2.37, Chrome, Edge (перевірено 2026-11-30).
+
+## Відомі ризики (перевірити першими)
+1. **Межі тактів у PDF.** Номери тактів є в тексті, але чи завжди за ними можна визначити межі, не перевірено. Лінії тактів — векторна графіка, діставати її складніше.
+2. **«Звук, що тягнеться» і шум мікрофона.** Допуски підбираються експериментом.
+3. **Браузер.** Синхронний доступ до OPFS є лише у worker; Safari не цільовий. Сховище може бути очищене браузером, тому `navigator.storage.persist()`.
