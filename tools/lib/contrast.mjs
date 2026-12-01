@@ -18,6 +18,7 @@ export const PAIRS = Object.freeze([
   { fg: '--color-text', bg: '--color-surface-raised', kind: 'text', where: 'текст у полі, кнопці, рядку під курсором' },
   { fg: '--color-text', bg: '--color-surface-hover', kind: 'text', where: 'кнопка під курсором' },
   { fg: '--color-text', bg: '--color-accent-soft', kind: 'text', where: 'пункт меню під курсором' },
+  { fg: '--color-text-muted', bg: '--color-bg', kind: 'text', where: 'хід роботи («Розбираю файл…») на тлі сторінки' },
   { fg: '--color-text-muted', bg: '--color-sidebar', kind: 'text', where: 'неактивний пункт меню (не вибраний)' },
   { fg: '--color-text-muted', bg: '--color-surface', kind: 'text', where: 'підписи полів, заголовки колонок' },
   { fg: '--color-text-muted', bg: '--color-surface-raised', kind: 'text', where: 'приклади помилок, placeholder' },

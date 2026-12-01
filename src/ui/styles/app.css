@@ -146,7 +146,8 @@ button:disabled {
   pointer-events: none;
 }
 
-.file-button:focus-within {
+/* :has(:focus-visible), а не :focus-within: кільце лише з клавіатури, не після кліку мишею. */
+.file-button:has(:focus-visible) {
   outline: var(--focus-ring-width) solid var(--color-focus);
   outline-offset: var(--focus-ring-offset);
 }
@@ -165,7 +166,9 @@ button:disabled {
   color: var(--color-text);
 }
 
-.pill[aria-current='page'] {
+/* Специфічність вища за .pill:hover:not(:disabled), тож активний пункт лишається акцентним і під курсором. */
+.pill[aria-current='page'],
+.pill[aria-current='page']:hover:not(:disabled) {
   background: var(--color-accent);
   color: var(--color-accent-text);
 }
@@ -280,10 +283,20 @@ legend {
   color: var(--color-warning);
 }
 
-/* Порожнє повідомлення (role=alert чекає тексту) не займає місця. */
+/* Порожнє повідомлення (role=alert / role=status чекає тексту) не займає місця, але лишається
+   в дереві доступності: display: none прибрав би live-регіон, і екранний читач не озвучив би текст,
+   що з'явився. position: absolute виймає його з потоку (і з gap) без цього. */
 .error:empty,
-.warning:empty {
-  display: none;
+.warning:empty,
+.status:empty {
+  position: absolute;
+  padding: 0;
+  border-width: 0;
+}
+
+/* Хід роботи (наприклад, «Розбираю файл…») — нейтральний, не як помилка. */
+.status {
+  color: var(--color-text-muted);
 }
 
 /* ---------- Бібліотека ---------- */

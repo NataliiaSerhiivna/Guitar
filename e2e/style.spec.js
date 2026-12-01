@@ -56,6 +56,33 @@ test('поле файлу сховане, але доступне з клаві�
   await expect(label).toHaveCSS('outline-color', rgb(await token(page, '--color-focus')));
 });
 
+test('активний пункт навігації лишається акцентним під курсором', async ({ page }) => {
+  const library = page.getByRole('navigation', { name: 'Розділи' }).getByRole('button', { name: 'Бібліотека' });
+  await library.hover();
+  await expect(library).toHaveCSS('background-color', rgb(await token(page, '--color-accent')));
+});
+
+test('клік мишею по «Імпортувати таб» не лишає кільця фокусу (лише з клавіатури)', async ({ page }) => {
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('label.file-button').click();
+  await (await chooser).setFiles([]);
+  await expect(page.locator('label.file-button')).toHaveCSS('outline-style', 'none');
+});
+
+test('порожні live-регіони лишаються в дереві доступності (інакше текст, що з\'явився, не озвучується)', async ({ page }) => {
+  for (const role of /** @type {const} */ (['alert', 'status'])) {
+    const region = page.locator(`song-library [role=${role}]`);
+    await expect(region).toBeEmpty();
+    await expect(region).not.toHaveCSS('display', 'none');
+  }
+});
+
+test('хід імпорту оформлено нейтрально, не як помилку', async ({ page }) => {
+  const status = page.getByRole('status');
+  await status.evaluate((el) => (el.textContent = 'Розбираю файл…'));
+  await expect(status).toHaveCSS('color', rgb(await token(page, '--color-text-muted')));
+});
+
 test('повідомлення про помилку оформлене кольором --color-danger', async ({ page }) => {
   await page.getByLabel('Імпортувати таб').setInputFiles({ name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('це не PDF') });
   const alert = page.getByRole('alert');

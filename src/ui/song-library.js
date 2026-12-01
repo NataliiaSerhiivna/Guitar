@@ -57,6 +57,8 @@ export class SongLibrary extends HTMLElement {
         h('label', { className: 'button primary file-button' }, h('span', {}, 'Імпортувати таб'), file),
       ),
       h('section', { className: 'card toolbar' }, search, status, sort),
+      // Хід роботи і помилки — окремі live-регіони: «Розбираю файл…» не оформлюється як помилка.
+      h('p', { className: 'status', role: 'status' }),
       h('p', { className: 'error', role: 'alert' }),
       h(
         'div',
@@ -116,14 +118,18 @@ export class SongLibrary extends HTMLElement {
   async startImport(file) {
     if (!this.services) return;
     const alert = /** @type {HTMLElement} */ (this.querySelector('[role=alert]'));
-    alert.textContent = 'Розбираю файл…';
+    const status = /** @type {HTMLElement} */ (this.querySelector('[role=status]'));
+    alert.textContent = '';
+    status.textContent = 'Розбираю файл…';
     let draft;
     try {
       draft = await this.services.importTab.prepare({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
     } catch (error) {
+      status.textContent = '';
       alert.textContent = `Не вдалося імпортувати: ${error instanceof Error ? error.message : String(error)}`;
       return;
     }
+    status.textContent = '';
     if (draft.kind === 'unsupported' || draft.kind === 'unreadable') {
       alert.textContent = draft.message;
       return;
