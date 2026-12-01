@@ -40,14 +40,15 @@
 /**
  * Подія журналу занять (ADR-0008): лише додається, не змінюється.
  * `accuracy` — частка 0…1, `problemBars` — номери тактів, `durationMs` — від старту мікрофона до зупинки,
- * `bpmPercent` — поки завжди 100: сповільнення відкладено разом із M9 (ADR-0026).
+ * `bpmPercent` — темп проходу у % від темпу табу (метроном увімкнений увесь прохід, значення на кінець проходу);
+ * `null` — прохід або його частина без метронома (ADR-0027). Події до M9 мають 100, хоча метронома тоді не було.
  * @typedef {{
  *   id: string,
  *   songId: string,
  *   at: number,
  *   type: 'attempt-finished',
  *   durationMs: number,
- *   bpmPercent: number,
+ *   bpmPercent: number | null,
  *   fromBar: number,
  *   toBar: number,
  *   accuracy: number,

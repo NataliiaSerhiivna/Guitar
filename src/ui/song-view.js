@@ -7,7 +7,10 @@
 // ноти фарбуються, після кінця фрагмента чи «Стоп» — підсумок. Мікрофон — лічильник поколінь, як у тюнері.
 // Слухає через Practice (M11, ADR-0026): після зупинки спроба потрапляє в журнал занять, і рядок під підсумком
 // каже, чи записано.
+// Метроном і зациклення (M9, ADR-0007, ADR-0027): темп — базовий з табу × 50–100 %; метроном — орієнтир,
+// темп гри не перевіряється (ADR-0006). «Повторювати фрагмент» — кожен прохід окремою спробою в журналі.
 import { MAX_NOTE_LENGTH } from '../app/manage-songs.js';
+import { TEMPO_PERCENTS } from '../app/metronome.js';
 import { h, labeled } from './dom.js';
 import { selectBars } from './tab-view-layout.js';
 import './tab-view.js';
@@ -25,6 +28,9 @@ const MIC_ERRORS = Object.freeze({
   NotReadableError: 'Мікрофон зайнятий іншою програмою.',
 });
 const MIC_ERROR_FALLBACK = 'Не вдалося увімкнути мікрофон.';
+
+/** Межі базового темпу в полі (як у схемі табу: до 500). */
+const BASE_BPM = Object.freeze({ min: 20, max: 500 });
 
 /** @param {number | null} x частка 0…1 */
 const percent = (x) => (x === null ? '—' : `${Math.round(100 * x)} %`);
@@ -75,10 +81,17 @@ export class SongView extends HTMLElement {
   listenGeneration = 0;
   /** Мікрофон вмикається (браузер може питати дозвіл): повторні кліки ігноруються. */
   listenStarting = false;
+  /** Номер останнього завершеного проходу, чий підсумок показано (зациклення); 0 — жодного. */
+  shownPass = 0;
+  /** Відписка від змін метронома (кнопка й підпис темпу йдуть за станом сервісу). */
+  unsubscribeMetronome = () => {};
 
   disconnectedCallback() {
-    // Пішли з пісні — мікрофон вимикається, підсумок нікому не показувати.
+    // Пішли з пісні — мікрофон і метроном вимикаються, підсумок нікому не показувати.
     this.stopListening(false);
+    this.unsubscribeMetronome();
+    // Тести екрана без метронома (M7) передають сервіси без нього.
+    this.services?.metronome?.stop().catch(() => {});
   }
 
   connectedCallback() {
@@ -128,12 +141,14 @@ export class SongView extends HTMLElement {
     cancel.addEventListener('click', () => this.edit(null));
 
     const listenButton = h('button', { type: 'button', className: 'primary listen-toggle', onclick: () => this.toggleListening() }, 'Слухаю');
+    const loop = h('label', { className: 'check' }, h('input', { type: 'checkbox', className: 'listen-loop' }), h('span', {}, 'Повторювати фрагмент'));
     this.replaceChildren(
       this.header(song),
       h(
         'section',
         { className: 'card listen-card' },
-        h('div', { className: 'actions' }, listenButton, h('p', { className: 'listen-status', role: 'status' })),
+        this.metronomeControls(tab),
+        h('div', { className: 'actions' }, listenButton, loop, h('p', { className: 'listen-status', role: 'status' })),
         // ADR-0024: такти йдуть у порядку на папері, репризи й вольти не розпізнаються.
         h('p', { className: 'muted listen-order' }, 'Такти йдуть у порядку на папері: повтори (репризи) не враховуються — щоб зіграти повтор, послухайте фрагмент ще раз.'),
         h('p', { className: 'error listen-error', role: 'alert' }),
@@ -145,6 +160,62 @@ export class SongView extends HTMLElement {
     this.renderNotes();
     this.select(null);
     this.renderListenIdle();
+  }
+
+  /**
+   * Метроном (spec F7, F8): увімкнути, темп у % від базового, базовий темп (з табу або 90, якщо в табі немає).
+   * Налаштування — у сервісі Metronome; кнопка й підпис оновлюються з його підписки.
+   * @param {import('../domain/tab-schema.js').Tab} tab
+   */
+  metronomeControls(tab) {
+    const metronome = this.services?.metronome;
+    if (!metronome) return null;
+    const base = metronome.useTab(tab);
+    const current = metronome.status().percent;
+    const toggle = /** @type {HTMLButtonElement} */ (h('button', { type: 'button', className: 'metronome-toggle', 'aria-pressed': 'false' }, 'Метроном'));
+    const percentSelect = /** @type {HTMLSelectElement} */ (
+      h('select', { className: 'metronome-percent' }, ...TEMPO_PERCENTS.map((p) => h('option', { value: String(p), selected: p === current }, `${p} %`)))
+    );
+    const baseInput = /** @type {HTMLInputElement} */ (
+      // Темп у табі є — базовий незмінний: `bpmPercent` у журналі — відсоток саме від темпу табу (`/code-review` M9).
+      h('input', { type: 'number', className: 'metronome-base', min: BASE_BPM.min, max: BASE_BPM.max, step: 1, value: String(base.bpm), inputMode: 'numeric', disabled: !base.assumed })
+    );
+    const bpmText = h('p', { className: 'metronome-bpm', role: 'status' });
+    const error = h('p', { className: 'error metronome-error', role: 'alert' });
+    toggle.addEventListener('click', async () => {
+      toggle.disabled = true;
+      try {
+        await (metronome.status().running ? metronome.stop() : metronome.start());
+        error.textContent = '';
+      } catch (e) {
+        error.textContent = `Метроном не увімкнувся: ${messageOf(e)}`;
+      } finally {
+        toggle.disabled = false;
+      }
+    });
+    percentSelect.addEventListener('change', () => metronome.configure({ percent: Number(percentSelect.value) }));
+    baseInput.addEventListener('change', () => {
+      const bpm = Number(baseInput.value);
+      if (Number.isFinite(bpm) && bpm >= BASE_BPM.min && bpm <= BASE_BPM.max) metronome.configure({ baseBpm: bpm });
+      else baseInput.value = String(metronome.status().baseBpm);
+    });
+    /** @param {import('../app/metronome.js').MetronomeStatusView} s */
+    const render = (s) => {
+      toggle.textContent = s.running ? 'Вимкнути метроном' : 'Метроном';
+      toggle.setAttribute('aria-pressed', String(s.running));
+      bpmText.textContent = `${Math.round(s.bpm)} ударів за хвилину (${s.percent} % від ${s.baseBpm}).`;
+    };
+    this.unsubscribeMetronome();
+    this.unsubscribeMetronome = metronome.subscribe(render);
+    render(metronome.status());
+    return h(
+      'div',
+      { className: 'metronome' },
+      h('div', { className: 'actions' }, toggle, labeled('Темп', percentSelect), labeled(base.assumed ? 'Базовий темп (у табі не вказано)' : 'Базовий темп (з табу)', baseInput), bpmText),
+      // ADR-0006, ADR-0027: темп впливає на кліки й на запис у журналі, але не на перевірку.
+      h('p', { className: 'muted metronome-note' }, 'Метроном — орієнтир: темп гри не перевіряється, лише ноти. Темп спроби записується в журнал, якщо метроном грав увесь прохід.'),
+      error,
+    );
   }
 
   /** @param {import('../domain/records.js').Song | null} song */
@@ -204,6 +275,7 @@ export class SongView extends HTMLElement {
     const alert = /** @type {HTMLElement | null} */ (this.querySelector('.listen-error'));
     const summary = /** @type {HTMLElement | null} */ (this.querySelector('.listen-summary'));
     const range = this.fragment();
+    const loop = /** @type {HTMLInputElement | null} */ (this.querySelector('.listen-loop'))?.checked ?? false;
     const expected = listen.prepare(tab, range);
     // Лише ноти в дужках (необов'язкові) — перевіряти нічого: спроба закінчилася б від першого звуку.
     if (!expected.some((e) => e.required.length)) {
@@ -212,16 +284,34 @@ export class SongView extends HTMLElement {
     }
     const generation = ++this.listenGeneration;
     this.listenStarting = true;
+    this.shownPass = 0;
+    // Повтор обирається до старту: зміна посеред слухання ні на що не вплинула б (`/code-review` M9).
+    this.setLoopLocked(true);
     if (button) button.disabled = true;
     if (summary) summary.hidden = true;
     if (this.view) this.view.practice = practiceMarks(expected, null, false);
     try {
-      const session = await practice.listen(this.songId, tab, range, (progress) => {
-        if (generation !== this.listenGeneration) return;
-        if (this.view) this.view.practice = practiceMarks(expected, progress.attempt, progress.finished);
-        this.renderListenStatus(expected, progress.attempt, progress.summary);
-        if (progress.finished) this.stopListening(true);
-      });
+      const session = await practice.listen(
+        this.songId,
+        tab,
+        range,
+        (progress) => {
+          if (generation !== this.listenGeneration) return;
+          // При зацикленні завершений прохід не зупиняє слухання: курсор повертається на початок.
+          const finished = progress.finished && !loop;
+          if (this.view) this.view.practice = practiceMarks(expected, progress.finished && loop ? null : progress.attempt, finished);
+          this.renderListenStatus(expected, progress.finished && loop ? null : progress.attempt, progress.summary, loop ? progress.pass + (progress.finished ? 1 : 0) : 0);
+          if (finished) this.stopListening(true);
+        },
+        {
+          loop,
+          onPass: (result, pass) => {
+            if (generation !== this.listenGeneration) return;
+            this.shownPass = pass;
+            this.renderSummary(result.summary, JOURNAL_TEXT[result.journal](result.error), pass);
+          },
+        },
+      );
       // Поки чекали на мікрофон, натиснули «Стоп» або пішли з пісні: цей мікрофон нікому не потрібен.
       if (generation !== this.listenGeneration || !this.isConnected) {
         await session.stop();
@@ -230,7 +320,7 @@ export class SongView extends HTMLElement {
       this.listening = session;
       if (alert) alert.textContent = '';
       if (button) button.textContent = 'Стоп';
-      this.renderListenStatus(expected, session.attempt, null);
+      this.renderListenStatus(expected, session.attempt, null, loop ? session.pass : 0);
     } catch (error) {
       if (generation !== this.listenGeneration) return;
       const name = /** @type {DOMException} */ (error)?.name;
@@ -240,26 +330,36 @@ export class SongView extends HTMLElement {
       if (generation === this.listenGeneration) {
         this.listenStarting = false;
         if (button) button.disabled = false;
-        if (!this.listening) this.renderListenIdle();
+        if (!this.listening) {
+          this.setLoopLocked(false);
+          this.renderListenIdle();
+        }
       }
     }
+  }
+
+  /** «Повторювати фрагмент» не змінюється під час слухання. @param {boolean} locked */
+  setLoopLocked(locked) {
+    const loop = /** @type {HTMLInputElement | null} */ (this.querySelector('.listen-loop'));
+    if (loop) loop.disabled = locked;
   }
 
   /**
    * Рядок стану під час прослуховування: де курсор, скільки влучено, попередження про акорд (ADR-0011).
    * @param {import('../domain/listening.js').ExpectedEvent[]} expected
-   * @param {import('../domain/listening.js').Attempt} attempt
+   * @param {import('../domain/listening.js').Attempt | null} attempt `null` — новий прохід, ще без нот
    * @param {import('../domain/listening.js').Summary | null} summary
+   * @param {number} pass номер проходу при зацикленні (0 — без зациклення)
    */
-  renderListenStatus(expected, attempt, summary) {
+  renderListenStatus(expected, attempt, summary, pass) {
     const status = this.querySelector('.listen-status');
     if (!status) return;
-    const at = expected[attempt.cursor];
-    const hits = summary?.hits ?? 0;
+    const at = expected[attempt?.cursor ?? 0];
+    const hits = attempt ? summary?.hits ?? 0 : 0;
     const required = summary?.required ?? expected.filter((e) => e.required.length).length;
     const where = at ? `Чекаю ноту: такт ${at.bar}, подія ${at.event + 1}.` : 'Фрагмент пройдено.';
     const chord = at?.polyphonic ? ' Акорд: перевірка приблизна, зараховується будь-яка з його нот.' : '';
-    status.textContent = `${where}${chord} Влучено ${hits} з ${required}.`;
+    status.textContent = `${pass ? `Прохід ${pass}. ` : ''}${where}${chord} Влучено ${hits} з ${required}.`;
   }
 
   /**
@@ -276,10 +376,18 @@ export class SongView extends HTMLElement {
       button.textContent = 'Слухаю';
       button.disabled = false;
     }
+    this.setLoopLocked(false);
     if (!session) return;
     try {
       const result = await session.stop();
-      if (show) this.renderSummary(result.summary, JOURNAL_TEXT[result.journal](result.error));
+      if (!show) return;
+      // Зациклення: «Стоп» до першої ноти нового проходу — лишаємо підсумок завершеного, а не порожній (`/code-review` M9).
+      if (this.shownPass && result.journal === 'empty') {
+        const status = this.querySelector('.listen-status');
+        if (status) status.textContent = 'Прослуховування зупинено.';
+        return;
+      }
+      this.renderSummary(result.summary, JOURNAL_TEXT[result.journal](result.error));
     } catch (error) {
       const alert = this.querySelector('.listen-error');
       if (alert) alert.textContent = `Мікрофон не вимкнувся як слід: ${messageOf(error)}`;
@@ -290,14 +398,15 @@ export class SongView extends HTMLElement {
    * Підсумок спроби (spec F11) і чи записано її в журнал (F15).
    * @param {import('../domain/listening.js').Summary} s
    * @param {string} journal
+   * @param {number} [pass] номер завершеного проходу при зацикленні: слухання триває, рядок стану не змінюється
    */
-  renderSummary(s, journal) {
+  renderSummary(s, journal, pass) {
     const panel = /** @type {HTMLElement | null} */ (this.querySelector('.listen-summary'));
     const status = this.querySelector('.listen-status');
     if (!panel) return;
     const problem = s.problemBars.map((b) => `${b.bar} (${b.mistakes})`).join(', ');
     panel.replaceChildren(
-      h('h3', {}, 'Підсумок спроби'),
+      h('h3', {}, pass ? `Підсумок проходу ${pass}` : 'Підсумок спроби'),
       h(
         'dl',
         {},
@@ -313,6 +422,7 @@ export class SongView extends HTMLElement {
       h('p', { className: 'listen-journal muted', role: 'status' }, journal),
     );
     panel.hidden = false;
+    if (pass) return;
     if (status) status.textContent = s.completed ? 'Фрагмент пройдено.' : 'Прослуховування зупинено.';
   }
 

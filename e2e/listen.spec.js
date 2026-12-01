@@ -20,6 +20,8 @@ async function mount(page, { holdStart = false } = {}) {
     async ({ tab, holdStart }) => {
       const { createListen } = await import('/src/app/listen.js');
       const { createPractice } = await import('/src/app/practice.js');
+      const { createMetronome } = await import('/src/app/metronome.js');
+      const { createIntervalWaker, createWebAudioClock } = await import('/src/adapters/audio/web-audio-metronome.js');
       const { LISTEN_TOLERANCES } = await import('/src/domain/listening.js');
       const { midiToHz, noteNameToMidi } = await import('/src/domain/pitch.js');
       /** @type {Set<(e: { hz: number, confidence: number, t: number }) => void>} */
@@ -52,6 +54,8 @@ async function mount(page, { holdStart = false } = {}) {
           listNotes: async () => [],
         },
         listen: createListen({ pitchStream, settings: { get: async () => undefined } }),
+        // Справжній метроном (M9): AudioContext і setInterval браузера.
+        metronome: createMetronome({ clock: createWebAudioClock(), waker: createIntervalWaker() }),
       };
       /** @type {unknown[]} */
       const journal = [];
@@ -61,6 +65,7 @@ async function mount(page, { holdStart = false } = {}) {
         sessions: { append: async (/** @type {unknown} */ e) => void journal.push(e) },
         clock: { now: () => Date.now() },
         ids: { newId: () => crypto.randomUUID() },
+        metronome: services.metronome,
       });
       const view = /** @type {any} */ (document.createElement('song-view'));
       view.services = services;
@@ -128,7 +133,7 @@ test('курсор чекає ноту: влучання — зелене, ку�
   // M11: спробу записано в журнал (Practice), з тими самими цифрами, що в підсумку.
   await expect(page.locator('.listen-journal')).toHaveText('Спробу записано в журнал.');
   const [event] = await page.evaluate(() => /** @type {any} */ (window).__journal);
-  expect(event).toMatchObject({ songId: 's', fromBar: 2, toBar: 2, mistakes: 2, problemBars: [2], bpmPercent: 100 });
+  expect(event).toMatchObject({ songId: 's', fromBar: 2, toBar: 2, mistakes: 2, problemBars: [2], bpmPercent: null }); // метроном не вмикали (ADR-0027)
 });
 
 test('фрагмент пройдено — мікрофон вимикається сам, підсумок 100 %', async ({ page }) => {
@@ -189,4 +194,74 @@ test('відмова в мікрофоні — повідомлення, кур�
   await expect(page.locator('tab-view g[data-cursor]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Слухаю' }).click();
   await expect(page.getByRole('button', { name: 'Стоп' })).toBeVisible();
+});
+
+// M9 (ADR-0027): зациклення з метрономом на 70 % — кожен прохід окремою подією з темпом; підсумок проходу
+// видно, поки йде наступний; вихід з пісні вимикає і мікрофон, і метроном.
+test('зациклення з метрономом: прохід за проходом, темп у журналі, підсумок проходу; вихід — усе вимкнено', async ({ page }) => {
+  await mount(page);
+  await page.getByRole('combobox', { name: 'Темп' }).selectOption('70');
+  await page.getByRole('button', { name: 'Метроном' }).click();
+  await expect(page.getByRole('button', { name: 'Вимкнути метроном' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.metronome-bpm')).toContainText(`(70 % від ${TAB.tempo})`);
+  // Темп у табі є — базовий не змінюється: у журналі відсоток саме від темпу табу (`/code-review` M9).
+  await expect(page.getByRole('spinbutton', { name: 'Базовий темп (з табу)' })).toBeDisabled();
+  await page.locator('tab-view button[data-bar="4"]').click();
+  await page.getByLabel('Повторювати фрагмент').check();
+  await page.getByRole('button', { name: 'Слухаю' }).click();
+  await expect(page.locator('.listen-status')).toContainText('Прохід 1.');
+  // Повтор обирається до старту.
+  await expect(page.getByLabel('Повторювати фрагмент')).toBeDisabled();
+  const notes = await page.evaluate(async (tab) => {
+    const { expectedSequence } = await import('/src/domain/listening.js');
+    const { midiToNoteName } = await import('/src/domain/pitch.js');
+    return expectedSequence(tab, { fromBar: 4, toBar: 4 }).map((e) => midiToNoteName(e.required[0]));
+  }, TAB);
+  for (const n of notes) await play(page, n);
+  // Прохід 1 записано, слухання триває: курсор знову на першій події, кнопка — «Стоп».
+  await expect(page.locator('.listen-summary h3')).toHaveText('Підсумок проходу 1');
+  await expect(page.locator('.listen-accuracy')).toHaveText('100 %');
+  await expect(page.locator('.listen-journal')).toHaveText('Спробу записано в журнал.');
+  await expect(page.locator('.listen-status')).toContainText('Прохід 2.');
+  await expect(page.getByRole('button', { name: 'Стоп' })).toBeVisible();
+  await expect(ev(page, 4, 0)).toHaveAttribute('data-cursor', '');
+  await play(page, notes[0]);
+  await page.getByRole('button', { name: 'Стоп' }).click();
+  await expect(page.locator('.listen-summary h3')).toHaveText('Підсумок спроби');
+  const journal = await page.evaluate(() => /** @type {any} */ (window).__journal);
+  expect(journal.map((/** @type {any} */ e) => [e.fromBar, e.toBar, e.accuracy, e.bpmPercent])).toEqual([
+    [4, 4, 1, 70],
+    [4, 4, 1 / notes.length, 70],
+  ]);
+  // Вихід з пісні: метроном вимкнено.
+  const running = await page.evaluate(async () => {
+    const view = /** @type {any} */ (document.querySelector('song-view'));
+    const { metronome } = view.services;
+    document.getElementById('app')?.replaceChildren();
+    await new Promise((r) => setTimeout(r, 50));
+    return metronome.status().running;
+  });
+  expect(running).toBe(false);
+});
+
+// `/code-review` M9: «Стоп» до першої ноти нового проходу не затирає підсумок завершеного порожнім «0 %».
+test('зациклення: «Стоп» одразу після проходу — лишається підсумок проходу, у журналі одна подія', async ({ page }) => {
+  await mount(page);
+  await page.locator('tab-view button[data-bar="4"]').click();
+  await page.getByLabel('Повторювати фрагмент').check();
+  await page.getByRole('button', { name: 'Слухаю' }).click();
+  await expect(page.getByRole('button', { name: 'Стоп' })).toBeVisible();
+  const notes = await page.evaluate(async (tab) => {
+    const { expectedSequence } = await import('/src/domain/listening.js');
+    const { midiToNoteName } = await import('/src/domain/pitch.js');
+    return expectedSequence(tab, { fromBar: 4, toBar: 4 }).map((e) => midiToNoteName(e.required[0]));
+  }, TAB);
+  for (const n of notes) await play(page, n);
+  await expect(page.locator('.listen-summary h3')).toHaveText('Підсумок проходу 1');
+  await page.getByRole('button', { name: 'Стоп' }).click();
+  await expect(page.locator('.listen-status')).toHaveText('Прослуховування зупинено.');
+  await expect(page.locator('.listen-summary h3')).toHaveText('Підсумок проходу 1');
+  await expect(page.locator('.listen-accuracy')).toHaveText('100 %');
+  await expect(page.getByLabel('Повторювати фрагмент')).toBeEnabled();
+  expect(await page.evaluate(() => /** @type {any} */ (window).__journal.length)).toBe(1);
 });

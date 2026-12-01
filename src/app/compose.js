@@ -5,6 +5,7 @@ import { createImportTab } from './import-tab.js';
 import { createListen } from './listen.js';
 import { createManageSongs } from './manage-songs.js';
 import { createManageSettings } from './manage-settings.js';
+import { createMetronome } from './metronome.js';
 import { createPractice } from './practice.js';
 import { createProgress } from './progress.js';
 import { createTuner } from './tuner.js';
@@ -19,6 +20,7 @@ export const FACTORIES = Object.freeze({
   ManageSettings: createManageSettings,
   Tuner: createTuner,
   Listen: createListen,
+  Metronome: createMetronome,
   Practice: createPractice,
   Progress: createProgress,
 });
@@ -30,6 +32,8 @@ export const FACTORIES = Object.freeze({
  *   tabSources: Readonly<Record<string, import('../ports/tab-source.js').TabSource>>,
  *   validator: import('../ports/tab-validator.js').TabValidator,
  *   pitchStream: import('../ports/pitch-stream.js').PitchStream,
+ *   audioClock: import('../ports/metronome.js').AudioClock,
+ *   waker: import('../ports/metronome.js').Waker,
  *   hasher: import('../ports/system.js').Hasher,
  *   clock: import('../ports/system.js').Clock,
  *   calendar: import('../ports/system.js').Calendar,
@@ -58,8 +62,17 @@ export function compose(env, factories = FACTORIES) {
   const tuner = factories.Tuner({ pitchStream: env.pitchStream, settings: records.settings.reader });
   // «Слухаю» (M10, ADR-0025) нічого не записує: налаштування лише читає.
   const listen = factories.Listen({ pitchStream: env.pitchStream, settings: records.settings.reader });
-  // Practice — власник журналу занять: обгортає Listen і записує спробу (M11, ADR-0026).
-  const practice = factories.Practice({ listen, sessions: records.sessions.writer, clock: env.clock, ids: env.ids });
+  // Метроном (M9, ADR-0007) нічого не читає й не пише: лише годинник аудіо й будильник.
+  const metronome = factories.Metronome({ clock: env.audioClock, waker: env.waker });
+  // Practice — власник журналу занять: обгортає Listen і записує спробу (M11, ADR-0026). Від метронома —
+  // лише стан і підписка: темп проходу йде в `bpmPercent` (ADR-0027).
+  const practice = factories.Practice({
+    listen,
+    sessions: records.sessions.writer,
+    clock: env.clock,
+    ids: env.ids,
+    metronome: { status: () => metronome.status(), subscribe: (/** @type {any} */ fn) => metronome.subscribe(fn) },
+  });
   // Progress лише читає журнал і пісні: статистика рахується з журналу (ADR-0008). Від Practice — лише
   // очікування розпочатих записів, щоб не прочитати журнал до запису щойно зупиненої спроби.
   const progress = factories.Progress({
@@ -68,7 +81,7 @@ export function compose(env, factories = FACTORIES) {
     calendar: env.calendar,
     practice: { settled: () => practice.settled() },
   });
-  return { manageSongs, importTab, manageSettings, tuner, listen, practice, progress };
+  return { manageSongs, importTab, manageSettings, tuner, listen, metronome, practice, progress };
 }
 
 /** @typedef {ReturnType<typeof compose>} Services */

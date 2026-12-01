@@ -55,6 +55,8 @@ function environment() {
     tabSources: { pdf: { parse: async () => ({ kind: /** @type {const} */ ('unreadable'), message: '' }) } },
     validator: { validate: () => ({ ok: /** @type {const} */ (false), errors: [] }) },
     pitchStream: { start: async () => ({ stop: async () => {} }) },
+    audioClock: { currentTime: () => 0, click: () => {}, resume: async () => {}, silence: () => {} },
+    waker: { every: () => () => {} },
     hasher: { sha256: async () => '' },
     clock: { now: () => 0 },
     calendar: { dayOf: () => '2026-12-01' },
@@ -97,9 +99,10 @@ for (const { where, owner } of OWNERS) {
   });
 }
 
-test('справжнє збирання дає сервіси ImportTab, ManageSongs, ManageSettings, Tuner, Listen, Practice і Progress', () => {
+test('справжнє збирання дає сервіси ImportTab, ManageSongs, ManageSettings, Tuner, Listen, Metronome, Practice і Progress', () => {
   const services = compose(environment());
   assert.equal(typeof services.listen.start, 'function');
+  assert.equal(typeof services.metronome.start, 'function');
   assert.equal(typeof services.practice.listen, 'function');
   assert.equal(typeof services.progress.journal, 'function');
   assert.equal(typeof services.importTab.prepare, 'function');
@@ -141,4 +144,11 @@ test('журнал: записувач — лише Practice; Progress — чи�
   assert.ok(progress.has(env.records.sessions.reader) && progress.has(env.records.songs.reader));
   for (const store of Object.values(env.records)) assert.ok(!progress.has(store.writer));
   assert.ok(!reachable(deps.Listen).has(env.records.sessions.writer));
+});
+
+test('Metronome: жодного сховища, лише годинник аудіо й будильник (M9, ADR-0027)', () => {
+  const { env, deps } = spyCompose();
+  const reach = reachable(deps.Metronome);
+  assert.ok(reach.has(env.audioClock) && reach.has(env.waker));
+  for (const store of Object.values(env.records)) assert.ok(!reach.has(store.writer) && !reach.has(store.reader));
 });

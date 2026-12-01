@@ -2,7 +2,8 @@
 // - expectedSequence: таб → очікувані події фрагмента (обов'язкові й необов'язкові висоти);
 // - trackOnset: потік розпізнаних висот (PitchEvent) → початки нот;
 // - match: початок ноти → вердикт і новий стан спроби (курсор «чекає ноту», без часу — ADR-0006);
-// - summarize: стан спроби → точність, помилки, найпроблемніші такти.
+// - summarize: стан спроби → точність, помилки, найпроблемніші такти;
+// - nextPass: новий прохід фрагмента при зацикленні (M9).
 // Стан незмінний: кожен виклик повертає новий, тож порядок подій задає лише той, хто викликає.
 import { hzToMidi, notePitch } from './pitch.js';
 
@@ -134,6 +135,20 @@ export const createAttempt = (expected) => ({
   extras: [],
   hits: [],
 });
+
+/**
+ * Новий прохід того самого фрагмента при зацикленні (M9, ADR-0027): курсор на початку, стани скинуто,
+ * але останні влучені події лишаються в `hits` як «ще звучить» — інакше відзвук останньої ноти фрагмента
+ * став би зайвою нотою на початку нового проходу. У підсумок `hits` не входять (лише `statuses`).
+ * @param {ExpectedEvent[]} expected
+ * @param {Attempt} attempt завершений прохід
+ * @param {ListenTolerances} [tol]
+ * @returns {Attempt}
+ */
+export function nextPass(expected, attempt, tol = LISTEN_TOLERANCES) {
+  const ringing = tol.ringEvents > 0 ? attempt.hits.slice(-tol.ringEvents) : [];
+  return { ...createAttempt(expected), hits: ringing };
+}
 
 /**
  * Збіг зіграної ноти з однією висотою: точний — та сама нота; октавний — та сама нота через 1…`octaves` октав.

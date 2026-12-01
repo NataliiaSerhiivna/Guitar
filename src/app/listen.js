@@ -2,7 +2,7 @@
 // і кольори нот → підсумок. Нічого не записує: налаштування лише читає (записувач — ManageSettings), а спробу
 // в журнал занять (`sessions`) записуватиме Practice у M11, отримавши підсумок звідси.
 // Уся логіка — у домені (listening.js); тут лише мікрофон, A4 з налаштувань і черговість прослуховувань.
-import { createAttempt, createOnsetState, expectedSequence, LISTEN_TOLERANCES, match, summarize, trackOnset } from '../domain/listening.js';
+import { createAttempt, createOnsetState, expectedSequence, LISTEN_TOLERANCES, match, nextPass, summarize, trackOnset } from '../domain/listening.js';
 import { withDefaults } from '../domain/settings.js';
 
 /** @typedef {import('../domain/listening.js').ExpectedEvent} ExpectedEvent */
@@ -11,11 +11,20 @@ import { withDefaults } from '../domain/settings.js';
 
 /**
  * Що отримує UI на кожну зіграну ноту: вердикт, новий стан спроби і підсумок на цей момент.
- * @typedef {{ midi: number, verdict: import('../domain/listening.js').Verdict, attempt: Attempt, summary: Summary, finished: boolean }} ListenProgress
+ * `pass` — номер проходу (з 1); при зацикленні завершений прохід приходить з `finished: true`,
+ * а наступна нота вже належить новому проходу.
+ * @typedef {{ midi: number, verdict: import('../domain/listening.js').Verdict, attempt: Attempt, summary: Summary, finished: boolean, pass: number }} ListenProgress
  */
 
 /**
- * @typedef {{ expected: ExpectedEvent[], attempt: Attempt, stop(): Promise<Summary> }} ListenSession
+ * Опції прослуховування: `loop` — після завершення фрагмента почати його знову, не вимикаючи мікрофона
+ * (M9, ADR-0027); `onPass` — лише при зацикленні: підсумок кожного завершеного проходу (до початку наступного).
+ * Без зациклення завершений фрагмент лишається спробою, яку повертає `stop()`.
+ * @typedef {{ loop?: boolean, onPass?: (summary: Summary, pass: number) => void }} ListenOptions
+ */
+
+/**
+ * @typedef {{ expected: ExpectedEvent[], attempt: Attempt, pass: number, stop(): Promise<Summary> }} ListenSession
  */
 
 /**
@@ -49,9 +58,10 @@ export function createListen({ pitchStream, settings }) {
      * @param {import('../domain/tab-schema.js').Tab} tab
      * @param {{ fromBar?: number, toBar?: number }} range
      * @param {(progress: ListenProgress) => void} onProgress
+     * @param {ListenOptions} [options]
      * @returns {Promise<ListenSession>}
      */
-    start(tab, range, onProgress) {
+    start(tab, range, onProgress, { loop = false, onPass } = {}) {
       const next = current.then(async (previous) => {
         await previous?.stop();
         const { a4 } = withDefaults(await settings.get());
@@ -59,6 +69,7 @@ export function createListen({ pitchStream, settings }) {
         const tol = { a4, ...LISTEN_TOLERANCES };
         let onsets = createOnsetState();
         let attempt = createAttempt(expected);
+        let pass = 1;
         let stopped = false;
         const subscription = await pitchStream.start((event) => {
           // Запізнілі події worklet-а після stop не змінюють спробу.
@@ -69,11 +80,20 @@ export function createListen({ pitchStream, settings }) {
           const result = match(expected, attempt, tracked.onset.midi, tol);
           attempt = result.attempt;
           const summary = summarize(expected, attempt);
-          onProgress({ midi: tracked.onset.midi, verdict: result.verdict, attempt, summary, finished: summary.completed });
+          onProgress({ midi: tracked.onset.midi, verdict: result.verdict, attempt, summary, finished: summary.completed, pass });
+          // Зациклення: новий прохід одразу, у тому самому синхронному виклику — жодна нота між проходами
+          // не потрапить у завершений, а stop() після цього бачить уже порожній новий прохід.
+          if (!loop || !summary.completed || result.verdict.kind !== 'hit') return;
+          onPass?.(summary, pass);
+          attempt = nextPass(expected, attempt, tol);
+          pass += 1;
         });
         /** @type {ListenSession} */
         const session = {
           expected,
+          get pass() {
+            return pass;
+          },
           get attempt() {
             return attempt;
           },

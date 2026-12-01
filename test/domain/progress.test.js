@@ -2,7 +2,7 @@
 // День тут — простий UTC-ключ: межу доби з переходом часу перевіряє test/app/progress.test.js зі справжнім Calendar.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { attemptEvent, FREQUENT_BARS_SHOWN, fragmentBars, FULL_TEMPO_PERCENT, journalStats } from '../../src/domain/progress.js';
+import { attemptEvent, FREQUENT_BARS_SHOWN, fragmentBars, journalStats } from '../../src/domain/progress.js';
 
 /** @type {import('../../src/domain/progress.js').DayOf} */
 const utcDay = (at) => new Date(at).toISOString().slice(0, 10);
@@ -45,21 +45,25 @@ const summary = (fields) => ({
 
 const BARS = { fromBar: 2, toBar: 3 };
 
-test('attemptEvent: подія з підсумку — такти фрагмента, тривалість, повний темп, номери проблемних тактів', () => {
-  const event = attemptEvent({ id: 'e1', songId: 's1', startedAt: 1000, at: 61_000, bars: BARS, summary: summary({}) });
+test('attemptEvent: подія з підсумку — такти фрагмента, тривалість, темп проходу, номери проблемних тактів', () => {
+  const event = attemptEvent({ id: 'e1', songId: 's1', startedAt: 1000, at: 61_000, bars: BARS, summary: summary({}), bpmPercent: 80 });
   assert.deepEqual(event, {
     id: 'e1',
     songId: 's1',
     at: 61_000,
     type: 'attempt-finished',
     durationMs: 60_000,
-    bpmPercent: FULL_TEMPO_PERCENT,
+    bpmPercent: 80,
     fromBar: 2,
     toBar: 3,
     accuracy: 0.75,
     mistakes: 1,
     problemBars: [3],
   });
+});
+
+test('attemptEvent: прохід без метронома — bpmPercent null (ADR-0027)', () => {
+  assert.equal(attemptEvent({ id: 'e', songId: 's', startedAt: 0, at: 1, bars: BARS, summary: summary({}), bpmPercent: null })?.bpmPercent, null);
 });
 
 test('attemptEvent: нічого не почуто — не записується; лише зайві ноти — записується з точністю 0', () => {

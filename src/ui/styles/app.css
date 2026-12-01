@@ -630,6 +630,41 @@ textarea {
   display: none;
 }
 
+/* ---------- Метроном і зациклення (M9, ADR-0027) ---------- */
+.metronome {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.metronome .actions {
+  align-items: flex-end;
+}
+
+.metronome-base {
+  inline-size: var(--number-field-width);
+}
+
+.metronome-bpm {
+  color: var(--color-text-muted);
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.check input[type='checkbox'] {
+  min-block-size: auto;
+  inline-size: var(--checkbox-size);
+  block-size: var(--checkbox-size);
+  margin: 0;
+  padding: 0;
+  accent-color: var(--color-focus);
+}
+
 /* ---------- Журнал занять (M11) ---------- */
 session-journal {
   display: flex;

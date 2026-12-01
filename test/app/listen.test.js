@@ -134,3 +134,34 @@ test('Listen: prepare — очікувані події без мікрофон�
   assert.equal(listen.prepare(TAB).length, 4);
   assert.equal(mic.all.length, 0);
 });
+
+// ── Зациклення (M9, ADR-0027) ────────────────────────────────────────────────────────────────────
+
+test('Listen: зациклення — після кінця фрагмента новий прохід без перевідкриття мікрофона, підсумок кожного проходу', async () => {
+  const { mic, listen } = setup();
+  /** @type {[number, number][]} */
+  const passes = [];
+  /** @type {import('../../src/app/listen.js').ListenProgress[]} */
+  const progress = [];
+  const session = await listen.start(TAB, {}, (p) => progress.push(p), { loop: true, onPass: (s, n) => passes.push([n, s.accuracy ?? -1]) });
+  for (const n of ['E4', 'F4', 'G4', 'A4']) mic.play(n);
+  for (const n of ['E4', 'G4', 'A4']) mic.play(n); // F4 пропущено в другому проході
+  mic.play('E4');
+  assert.deepEqual(passes, [[1, 1], [2, 0.75]]);
+  assert.equal(session.pass, 3);
+  assert.equal(mic.all.length, 1); // мікрофон відкрито один раз
+  assert.deepEqual(progress.map((p) => p.pass), [1, 1, 1, 1, 2, 2, 2, 3]);
+  const last = await session.stop(); // третій прохід: лише E4
+  assert.equal(last.hits, 1);
+  assert.equal(last.completed, false);
+});
+
+test('Listen: без зациклення фрагмент не починається знову, onPass не викликається', async () => {
+  const { mic, listen } = setup();
+  let passes = 0;
+  const session = await listen.start(TAB, {}, () => {}, { onPass: () => (passes += 1) });
+  for (const n of ['E4', 'F4', 'G4', 'A4', 'E4']) mic.play(n);
+  assert.equal(passes, 0);
+  assert.equal(session.pass, 1);
+  assert.equal((await session.stop()).accuracy, 1);
+});

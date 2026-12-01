@@ -9,6 +9,7 @@ import { createPdfTabParser } from './adapters/pdf-tab-parser.js';
 import { createAjvTabValidator } from './adapters/ajv-tab-validator.js';
 import { createIntlCalendar, createRandomIds, createSystemClock, createWebCryptoHasher } from './adapters/system.js';
 import { createWebAudioPitchStream } from './adapters/audio/web-audio-pitch-stream.js';
+import { createIntervalWaker, createWebAudioClock } from './adapters/audio/web-audio-metronome.js';
 import { compose } from './app/compose.js';
 import { mountSections } from './ui/sections.js';
 import { showAppNotice } from './ui/app-notice.js';
@@ -37,6 +38,8 @@ async function start() {
     tabSources: { pdf: createPdfTabParser({ workerSrc: pdfWorkerSrc }) },
     validator: createAjvTabValidator(),
     pitchStream: createWebAudioPitchStream(),
+    audioClock: createWebAudioClock(),
+    waker: createIntervalWaker(),
     hasher: createWebCryptoHasher(),
     clock: createSystemClock(),
     calendar: createIntlCalendar(),

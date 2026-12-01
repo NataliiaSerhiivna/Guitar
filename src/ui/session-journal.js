@@ -129,7 +129,7 @@ export class SessionJournal extends HTMLElement {
                 h('span', { className: 'journal-song' }, j.titleOf(e.songId) ?? UNKNOWN_SONG),
                 h('span', {}, `такти ${bars(e)}`),
                 h('span', {}, duration(e.durationMs)),
-                h('span', {}, `темп ${e.bpmPercent} %`),
+                h('span', {}, e.bpmPercent === null ? 'без метронома' : `темп ${e.bpmPercent} %`),
                 h('span', { className: 'journal-accuracy' }, `точність ${percent(e.accuracy)}`),
                 h('span', {}, `помилок ${e.mistakes}`),
               ),

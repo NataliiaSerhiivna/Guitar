@@ -22,6 +22,7 @@ async function mountSong(page) {
       const { openRecordStores } = await import('/src/adapters/indexeddb/indexeddb-stores.js');
       const { createMemoryFileStore } = await import('/src/adapters/memory/memory-stores.js');
       const { createIntlCalendar } = await import('/src/adapters/system.js');
+      const { createIntervalWaker, createWebAudioClock } = await import('/src/adapters/audio/web-audio-metronome.js');
       const { compose } = await import('/src/app/compose.js');
       const { LISTEN_TOLERANCES } = await import('/src/domain/listening.js');
       const { midiToHz, noteNameToMidi } = await import('/src/domain/pitch.js');
@@ -49,6 +50,8 @@ async function mountSong(page) {
             return { stop: async () => void active.delete(onPitch) };
           },
         },
+        audioClock: createWebAudioClock(),
+        waker: createIntervalWaker(),
         hasher: { sha256: async () => '' },
         clock: { now: () => Date.now() },
         calendar: createIntlCalendar(),
@@ -127,7 +130,7 @@ test('спроба «слухаю» → запис у журналі зі ста
     await expect(entries.nth(0)).toContainText('помилок 1');
     await expect(entries.nth(1)).toContainText('такти 4');
     await expect(entries.nth(1).locator('.journal-accuracy')).toHaveText('точність 100 %');
-    await expect(entries.nth(1)).toContainText('темп 100 %');
+    await expect(entries.nth(1)).toContainText('без метронома'); // ADR-0027: метроном не вмикали
   }
 });
 

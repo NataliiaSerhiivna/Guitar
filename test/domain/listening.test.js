@@ -11,6 +11,7 @@ import {
   isFinished,
   LISTEN_TOLERANCES,
   match,
+  nextPass,
   summarize,
   trackOnset,
 } from '../../src/domain/listening.js';
@@ -326,4 +327,35 @@ test('«Мовчати», такти 1–4: 26 очікуваних подій, 
   let attempt = createAttempt(seq);
   for (const e of seq) attempt = match(seq, attempt, e.required[0], LISTEN_TOLERANCES).attempt;
   assert.equal(summarize(seq, attempt).accuracy, 1);
+});
+
+// ── Зациклення (M9, ADR-0027) ────────────────────────────────────────────────────────────────────
+
+test('nextPass: курсор на початку, стани скинуто — новий прохід рахується з нуля', () => {
+  const expected = expectedSequence(tab([[[[1, 0]], [[1, 1]], [[1, 3]]]]));
+  const done = play(expected, ['E4', 'F4', 'G4']).attempt;
+  const fresh = nextPass(expected, done, TOL);
+  assert.equal(fresh.cursor, 0);
+  assert.deepEqual(fresh.statuses, [null, null, null]);
+  assert.deepEqual(fresh.extras, []);
+  assert.deepEqual(summarize(expected, fresh), summarize(expected, createAttempt(expected)));
+});
+
+// Без перенесення «ще звучить» відзвук G4 (останньої ноти фрагмента) на початку нового проходу був би зайвою нотою.
+test('nextPass: остання нота попереднього проходу ще звучить — не зайва; перша нота нового — влучання', () => {
+  const expected = expectedSequence(tab([[[[1, 0]], [[1, 1]], [[1, 3]]]]));
+  let attempt = nextPass(expected, play(expected, ['E4', 'F4', 'G4']).attempt, TOL);
+  const ring = match(expected, attempt, m('G4'), TOL);
+  assert.equal(ring.verdict.kind, 'ringing');
+  attempt = ring.attempt;
+  assert.equal(match(expected, attempt, m('E4'), TOL).verdict.kind, 'hit');
+  assert.equal(summarize(expected, attempt).extras, 0);
+});
+
+test('nextPass: фрагмент починається тією самою нотою, якою закінчився, — це влучання, а не відзвук', () => {
+  const expected = expectedSequence(tab([[[[1, 0]], [[1, 1]], [[1, 0]]]]));
+  const attempt = nextPass(expected, play(expected, ['E4', 'F4', 'E4']).attempt, TOL);
+  const r = match(expected, attempt, m('E4'), TOL);
+  assert.equal(r.verdict.kind, 'hit');
+  assert.equal(r.attempt.cursor, 1);
 });

@@ -12,9 +12,6 @@
  * @typedef {(at: number) => string} DayOf
  */
 
-/** Темп спроби, % від темпу табу. Сповільнення (M9) відкладено, тож поки кожна спроба — у повному темпі. */
-export const FULL_TEMPO_PERCENT = 100;
-
 /** Скільки найпроблемніших тактів показувати в статистиці пісні. */
 export const FREQUENT_BARS_SHOWN = 3;
 
@@ -34,11 +31,11 @@ export const fragmentBars = (tab, { fromBar, toBar } = {}) => ({
  * не почуто жодної ноти (випадкові «Слухаю → Стоп») або у фрагменті немає обов'язкових нот.
  * @param {{
  *   id: string, songId: string, startedAt: number, at: number,
- *   bars: { fromBar: number, toBar: number }, summary: Summary,
- * }} attempt
+ *   bars: { fromBar: number, toBar: number }, summary: Summary, bpmPercent: number | null,
+ * }} attempt `bpmPercent` — темп проходу з `passBpmPercent` (metronome.js, ADR-0027)
  * @returns {SessionEvent | null}
  */
-export function attemptEvent({ id, songId, startedAt, at, bars, summary }) {
+export function attemptEvent({ id, songId, startedAt, at, bars, summary, bpmPercent }) {
   if (summary.accuracy === null || summary.hits + summary.extras === 0) return null;
   return {
     id,
@@ -46,7 +43,7 @@ export function attemptEvent({ id, songId, startedAt, at, bars, summary }) {
     at,
     type: 'attempt-finished',
     durationMs: Math.max(0, at - startedAt),
-    bpmPercent: FULL_TEMPO_PERCENT,
+    bpmPercent,
     fromBar: bars.fromBar,
     toBar: bars.toBar,
     accuracy: summary.accuracy,

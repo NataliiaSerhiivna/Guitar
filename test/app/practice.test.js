@@ -23,7 +23,7 @@ const TAB = /** @type {import('../../src/domain/tab-schema.js').Tab} */ ({
   ],
 });
 
-function setup({ failAppend = false, failMicStop = false } = {}) {
+function setup({ failAppend = false, failMicStop = false, metronomeOn = false, percent = 100, appendDelay = /** @type {(n: number) => number} */ (() => 5) } = {}) {
   const stores = createMemoryStores();
   /** @type {Set<(e: PitchEvent) => void>} */
   const active = new Set();
@@ -50,12 +50,24 @@ function setup({ failAppend = false, failMicStop = false } = {}) {
     async append(event) {
       appends += 1;
       // Пауза між викликом і записом: одночасні stop() встигли б записати двічі без спільного промісу.
-      await new Promise((r) => setTimeout(r, 5));
+      await new Promise((r) => setTimeout(r, appendDelay(appends)));
       if (failAppend) throw new Error('диск повний');
       return stores.sessions.writer.append(event);
     },
   };
-  const practice = createPractice({ listen, sessions, clock: { now: () => now }, ids: { newId: () => `e${(id += 1)}` } });
+  // Метроном — лише стан і підписка (як у compose): тест сам вмикає, вимикає і змінює темп.
+  let metronomeStatus = { running: metronomeOn, percent };
+  /** @type {Set<(s: typeof metronomeStatus) => void>} */
+  const listeners = new Set();
+  const metronome = {
+    status: () => metronomeStatus,
+    /** @param {(s: typeof metronomeStatus) => void} fn */
+    subscribe(fn) {
+      listeners.add(fn);
+      return () => void listeners.delete(fn);
+    },
+  };
+  const practice = createPractice({ listen, sessions, clock: { now: () => now }, ids: { newId: () => `e${(id += 1)}` }, metronome });
   const progress = createProgress({
     sessions: stores.sessions.reader,
     songs: stores.songs.reader,
@@ -67,6 +79,12 @@ function setup({ failAppend = false, failMicStop = false } = {}) {
     progress,
     active,
     log: () => stores.sessions.reader.listAll(),
+    listeners: () => listeners.size,
+    /** @param {Partial<typeof metronomeStatus>} next */
+    setMetronome(next) {
+      metronomeStatus = { ...metronomeStatus, ...next };
+      for (const fn of listeners) fn(metronomeStatus);
+    },
     appends: () => appends,
     /** @param {number} ms */
     wait: (ms) => void (now += ms),
@@ -96,7 +114,7 @@ test('Practice: після «Стоп» спроба лежить у журна�
       at: 1_090_000,
       type: 'attempt-finished',
       durationMs: 90_000,
-      bpmPercent: 100,
+      bpmPercent: null, // метроном не вмикали (ADR-0027)
       fromBar: 1,
       toBar: 2,
       accuracy: 0.5,
@@ -204,4 +222,110 @@ test('Practice: крайній виділений такт без нот з ви
   await session.stop();
   const [event] = await s.log();
   assert.deepEqual([event.fromBar, event.toBar], [2, 3]);
+});
+
+// ── Темп і зациклення (M9, ADR-0027) ─────────────────────────────────────────────────────────────
+
+test('Practice: метроном увесь прохід — bpmPercent темп метронома; темп змінили посеред — значення на кінець', async () => {
+  const s = setup({ metronomeOn: true, percent: 60 });
+  const session = await s.practice.listen('song-1', TAB, {}, () => {});
+  s.play('E4');
+  s.setMetronome({ percent: 70 });
+  s.play('F4');
+  s.setMetronome({ percent: 80 });
+  await session.stop();
+  assert.deepEqual((await s.log()).map((e) => e.bpmPercent), [80]);
+  assert.equal(s.listeners(), 0); // після зупинки Practice відписався від метронома
+});
+
+test('Practice: метроном вимкнули посеред проходу (і знову ввімкнули) — bpmPercent null', async () => {
+  const s = setup({ metronomeOn: true, percent: 60 });
+  const session = await s.practice.listen('song-1', TAB, {}, () => {});
+  s.play('E4');
+  s.setMetronome({ running: false });
+  s.setMetronome({ running: true });
+  s.play('F4');
+  await session.stop();
+  assert.deepEqual((await s.log()).map((e) => e.bpmPercent), [null]);
+});
+
+test('Practice: зациклення — кожен завершений прохід окремою подією зі своїм темпом і тривалістю; «Стоп» — незавершений', async () => {
+  const s = setup({ metronomeOn: true, percent: 50 });
+  /** @type {[number, string][]} */
+  const passes = [];
+  const session = await s.practice.listen('song-1', TAB, {}, () => {}, { loop: true, onPass: (r, n) => passes.push([n, r.journal]) });
+  s.wait(10_000);
+  for (const n of ['E4', 'F4', 'G4', 'A4']) s.play(n); // прохід 1 на 50 %
+  s.setMetronome({ running: false }); // прохід 2 почався з метрономом, далі без нього
+  s.wait(20_000);
+  for (const n of ['E4', 'F4', 'G4', 'A4']) s.play(n);
+  s.setMetronome({ running: true, percent: 90 }); // прохід 3 — з початку з метрономом? ні: почався, коли метроном був вимкнений
+  s.wait(5_000);
+  s.play('E4');
+  await session.stop();
+  await s.practice.settled();
+  assert.deepEqual(passes, [[1, 'saved'], [2, 'saved']]);
+  assert.deepEqual((await s.log()).map((e) => [e.accuracy, e.bpmPercent, e.durationMs]), [
+    [1, 50, 10_000],
+    [1, null, 20_000],
+    [0.25, null, 5_000],
+  ]);
+});
+
+test('Practice: зациклення, прохід щойно завершено й одразу «Стоп» — рівно одна подія, без дубля порожнього проходу', async () => {
+  const s = setup();
+  const session = await s.practice.listen('song-1', TAB, {}, () => {}, { loop: true });
+  for (const n of ['E4', 'F4', 'G4', 'A4']) s.play(n);
+  const result = await session.stop();
+  assert.equal(result.journal, 'empty');
+  assert.equal((await s.log()).length, 1);
+});
+
+// Правило 11: запис проходу ще йде (append з паузою), а екран журналу вже читає. Якщо записи проходів
+// не потрапляють у `pending`, Progress прочитав би журнал без цього проходу.
+test('Progress під час запису проходу (без «Стоп») — прохід уже видно в журналі', async () => {
+  const s = setup();
+  const session = await s.practice.listen('song-1', TAB, {}, () => {}, { loop: true });
+  for (const n of ['E4', 'F4', 'G4', 'A4']) s.play(n);
+  const journal = await s.progress.journal();
+  assert.equal(journal.attempts, 1);
+  await session.stop();
+});
+
+// Правило 11: подія проходу, що завершився перед «Стоп», лягає в журнал раніше за подію зупинки,
+// навіть якщо її запис повільніший (один ланцюжок записів на спробу).
+test('Practice: записи проходу й зупинки — по черзі, у порядку проходів', async () => {
+  // Запис проходу повільніший за запис зупинки: без спільного ланцюжка зупинка лягла б першою.
+  const s = setup({ appendDelay: (n) => (n === 1 ? 30 : 1) });
+  const session = await s.practice.listen('song-1', TAB, {}, () => {}, { loop: true });
+  for (const n of ['E4', 'F4', 'G4', 'A4']) s.play(n);
+  s.play('E4');
+  s.play('B4'); // зайва
+  await session.stop();
+  assert.deepEqual((await s.log()).map((e) => e.id), ['e1', 'e2']);
+  assert.deepEqual((await s.log()).map((e) => e.mistakes), [0, 1]);
+});
+
+// `/code-review` M9: виняток у колбеку проходу (UI) не стає необробленою відмовою промісу і не зупиняє запису.
+test('Practice: onPass кинув виняток — прохід записано, необробленої відмови немає', async () => {
+  const s = setup();
+  /** @type {unknown[]} */
+  const unhandled = [];
+  const onUnhandled = (/** @type {unknown} */ e) => unhandled.push(e);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    const session = await s.practice.listen('song-1', TAB, {}, () => {}, {
+      loop: true,
+      onPass: () => {
+        throw new Error('UI зламався');
+      },
+    });
+    for (const n of ['E4', 'F4', 'G4', 'A4']) s.play(n);
+    await session.stop();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal((await s.log()).length, 1);
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
 });

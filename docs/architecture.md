@@ -8,10 +8,10 @@
 ```mermaid
 flowchart TB
   UI["UI — src/ui<br/>Бібліотека · Імпорт/перевірка · Перегляд табу (власний SVG, ADR-0023) · Практика · Тюнер · Журнал"]
-  APP["Сервіси застосунку — src/app<br/>ImportTab · ManageSongs · ManageSettings · Tuner · Listen · Practice · Record · Progress"]
-  DOM["Домен — src/domain (чисті функції)<br/>модель табу + JSON Schema (дані) · інваріанти табу · складність · порівняння нот · підсумок · журнал і статистика · висота ноти табу + нота↔частота + YIN + тюнер + налаштування"]
-  PORTS["Порти — src/ports<br/>TabSource · TabValidator · SongRepo · TabRepo · NoteRepo · SessionLog<br/>RecordingStore · PitchStream · Recorder · Clock · Calendar · Hasher · IdGenerator"]
-  AD["Адаптери — src/adapters<br/>PdfTabParser(pdf.js) · AsciiTabParser (не в MVP, M3 пропущено) · AjvTabValidator(ajv) · WebCrypto · IndexedDB · OPFS<br/>WebAudio+AudioWorklet(YIN) · MediaRecorder · AudioContext-метроном"]
+  APP["Сервіси застосунку — src/app<br/>ImportTab · ManageSongs · ManageSettings · Tuner · Listen · Metronome · Practice · Record · Progress"]
+  DOM["Домен — src/domain (чисті функції)<br/>модель табу + JSON Schema (дані) · інваріанти табу · складність · порівняння нот · підсумок · метроном (сітка кліків, темп проходу) · журнал і статистика · висота ноти табу + нота↔частота + YIN + тюнер + налаштування"]
+  PORTS["Порти — src/ports<br/>TabSource · TabValidator · SongRepo · TabRepo · NoteRepo · SessionLog<br/>RecordingStore · PitchStream · Recorder · Clock · Calendar · Hasher · IdGenerator · AudioClock · Waker"]
+  AD["Адаптери — src/adapters<br/>PdfTabParser(pdf.js) · AsciiTabParser (не в MVP, M3 пропущено) · AjvTabValidator(ajv) · WebCrypto · IndexedDB · OPFS<br/>WebAudio+AudioWorklet(YIN) · MediaRecorder · AudioContext-метроном (AudioClock) · setInterval (Waker)"]
   UI --> APP
   APP --> DOM
   APP --> PORTS
@@ -43,7 +43,7 @@ Note { string: 1..6, fret?: 0..24, harmonicFret?: 0..48, techniques: Technique[]
 Technique = 'slide'|'hammer'|'pull'|'bend'|'harmonic'|'artificial-harmonic'|'mute'|'parenthesized'   // перелік закритий; parenthesized — нота в дужках, грати не обов'язково (ADR-0015), джерело — src/domain/tab-schema.js
 FragmentNote { id, songId, fromBar, toBar, text }
 Recording    { id, songId, startedAt, durationMs, file, finalized: boolean }
-SessionEvent { id, songId, at, type: 'attempt-finished', durationMs, bpmPercent /* поки 100 */, fromBar, toBar,
+SessionEvent { id, songId, at, type: 'attempt-finished', durationMs, bpmPercent: 50..100 | null /* темп проходу; null — без метронома; події до M9 — 100 (ADR-0027) */, fromBar, toBar,
                accuracy, mistakes, problemBars[] }   // ADR-0026
 Settings     { a4: 415..466 /* Гц, 440 */, tuningId: 'standard'|'half-step-down'|'drop-d' }   // один запис (ADR-0022)
 ```
@@ -101,7 +101,11 @@ sequenceDiagram
 → domain.match(expected, attempt, midi) → {hit | optional | ringing | extra} і новий стан спроби → UI (курсор, колір)
    expected = domain.expectedSequence(tab, такти) — висоти з domain.notePitch (ADR-0021), такти в порядку на папері (ADR-0024)
 → кінець фрагмента або «Стоп» → domain.summarize → UI (підсумок)
-→ Practice (обгортає Listen): stop() → domain.attemptEvent(підсумок, виділені такти, тривалість з Clock) → SessionLog.append (ADR-0026)
+→ Practice (обгортає Listen): stop() → domain.attemptEvent(підсумок, виділені такти, тривалість з Clock, bpmPercent) → SessionLog.append (ADR-0026)
+Зациклення (M9, ADR-0027): кінець фрагмента → onPass(підсумок проходу) → Practice записує прохід → domain.nextPass (курсор на початок,
+   «ще звучить» переноситься) — мікрофон не вимикається; «Стоп» записує незавершений останній прохід.
+bpmPercent проходу: Practice підписаний на Metronome → domain.trackTempo → passBpmPercent (на кінець проходу; null, якщо метроном
+   був вимкнений хоч частину проходу).
 ```
 Listen нічого не записує; два одночасні старти йдуть по черзі. Журнал пише лише Practice: спробу без жодної почутої ноти не записує, повторні `stop()` — одна подія. Допуски — `LISTEN_TOLERANCES` у домені, обрані на записі (research/listening.md, ADR-0025).
 
@@ -118,7 +122,11 @@ Listen нічого не записує; два одночасні старти 
 Worklet (`src/adapters/audio/pitch-worklet.js`) завантажується через `?worker&url`: Vite збирає його разом з доменним YIN в один файл. `new URL(…, import.meta.url)` у production-збірці ламається (ADR-0021).
 
 ### 5. Метроном
-Кліки плануються за `AudioContext.currentTime` з наперед заданим вікном (ADR-0007).
+```
+Waker (setInterval 25 мс) → Metronome.tick → domain.clicksDue(сітка, AudioClock.currentTime, вікно 100 мс) → AudioClock.click(час, сильна доля)
+UI: темп = базовий (tab.tempo або 90) × 50–100 % → Metronome.configure → domain.retime (з наступного кліку)
+```
+Кліки плануються за `AudioContext.currentTime` з наперед заданим вікном (ADR-0007). k-й клік — `anchor + k·доля`, без накопичення; кліки, які таймер проспав, пропускаються, а не грають пачкою (ADR-0027). Metronome нічого не читає й не пише; старти й зупинки — по черзі. Темп не впливає на перевірку нот (ADR-0006), лише на кліки й `bpmPercent` у журналі. Вимір у Chrome (звичайна і фонова вкладка) — `e2e/metronome.spec.js`, research/metronome.md.
 
 ### 6. Прогрес
 Practice.settled() (дочекатися розпочатих записів) → `SessionLog` + пісні (назви) → Progress → `domain.journalStats(журнал, Calendar.dayOf)` → екран «Журнал»: загалом, по піснях, за днями. Окремої таблиці статистики немає (ADR-0008). Межу доби дає порт Calendar (Intl), тож перехід на літній час її не зсуває (ADR-0026).
