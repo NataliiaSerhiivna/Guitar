@@ -58,6 +58,13 @@ test('штучний флажолет з ладом торкання прийм�
   assert.equal(validator.validate(raw).ok, true);
 });
 
+test('лад торкання штучного флажолета вище грифа (<26> у «Добрий вечір») і капо приймаються', () => {
+  const raw = sample();
+  raw.capo = 3;
+  raw.bars[0].events[0].notes[0] = { string: 1, fret: 2, harmonicFret: 26, techniques: ['artificial-harmonic'] };
+  assert.equal(validator.validate(raw).ok, true);
+});
+
 test('необов’язкові tempo і timeSignature можна пропустити', () => {
   const raw = sample();
   delete raw.tempo;
@@ -135,7 +142,9 @@ const CASES = [
   { name: 'прийом двічі', spoil: (t) => (t.bars[0].events[0].notes[1].techniques = ['mute', 'mute']), path: '/bars/0/events/0/notes/1/techniques', message: /повторюються/ },
   { name: 'немає ладу в незаглушеної ноти', spoil: (t) => delete t.bars[0].events[1].notes[0].fret, path: '/bars/0/events/1/notes/0/fret', message: /обов'язкове/ },
   { name: 'немає ладу, прийом не mute', spoil: (t) => (t.bars[0].events[1].notes[0] = { string: 3, techniques: ['parenthesized'] }), path: '/bars/0/events/1/notes/0/fret', message: /обов'язкове/ },
-  { name: 'флажолет за межами грифа', spoil: (t) => (t.bars[0].events[0].notes[1].harmonicFret = 25), path: '/bars/0/events/0/notes/1/harmonicFret', message: /<= 24/ },
+  { name: 'лад торкання флажолета вище 24 + 24', spoil: (t) => (t.bars[0].events[0].notes[1].harmonicFret = 49), path: '/bars/0/events/0/notes/1/harmonicFret', message: /<= 48/ },
+  { name: 'капо на 0 ладу', spoil: (t) => (t.capo = 0), path: '/capo', message: />= 1/ },
+  { name: 'капо дробовим числом', spoil: (t) => (t.capo = 2.5), path: '/capo', message: /ціле число/ },
   { name: 'немає techniques', spoil: (t) => delete t.bars[0].events[1].notes[0].techniques, path: '/bars/0/events/1/notes/0/techniques', message: /обов'язкове/ },
   { name: '7 нот в одній події', spoil: (t) => (t.bars[0].events[1].notes = Array(7).fill({ string: 1, fret: 0, techniques: [] })), path: '/bars/0/events/1/notes', message: /щонайбільше 6/ },
   { name: 'невідоме поле з / в імені', spoil: (t) => (t['a/b~c'] = 1), path: '/a~1b~0c', message: /невідоме поле/ },

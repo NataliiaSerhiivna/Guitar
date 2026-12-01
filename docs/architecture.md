@@ -33,11 +33,11 @@ flowchart TB
 ## Модель даних (домен)
 ```
 Song { id, title, artist, status: 'learning'|'learned', level: 1..100, tabId, sourceFileId, createdAt }
-Tab  { id, schemaVersion, sourceHash, tuning: [E2,A2,D3,G3,B3,E4], tempo?: BPM, timeSignature?: [4,4],
+Tab  { id, schemaVersion, sourceHash, tuning: [E4,B3,G3,D3,A2,E2] /* tuning[0] — 1-ша струна, ADR-0016 */, tempo?: BPM, capo?: 1..24, timeSignature?: [4,4],
        bars: Bar[] }
 Bar  { index, events: Event[] }
 Event{ index, notes: Note[] }              // одночасні ноти = одна подія
-Note { string: 1..6, fret?: 0..24, harmonicFret?: 0..24, techniques: Technique[] }   // 1 = найтонша (E4); fret немає лише в X (mute); harmonicFret — <n> біля флажолета
+Note { string: 1..6, fret?: 0..24, harmonicFret?: 0..48, techniques: Technique[] }   // 1 = найтонша (E4); fret немає лише в X (mute); harmonicFret — <n> біля флажолета
 Technique = 'slide'|'hammer'|'pull'|'bend'|'harmonic'|'artificial-harmonic'|'mute'|'parenthesized'   // перелік закритий; parenthesized — нота в дужках, грати не обов'язково (ADR-0015), джерело — src/domain/tab-schema.js
 FragmentNote { id, songId, fromBar, toBar, text }
 Recording    { id, songId, startedAt, durationMs, file, finalized: boolean }

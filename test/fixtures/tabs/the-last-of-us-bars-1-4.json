@@ -2,7 +2,7 @@
   "id": "the-last-of-us-intro",
   "schemaVersion": 1,
   "sourceHash": "a57b1fcd60d5c31e5f26f9b9a27adc92a94883bcd0ccf6da4b1e1479f9ebac25",
-  "tuning": ["E2", "A2", "D3", "G3", "B3", "E4"],
+  "tuning": ["E4", "B3", "G3", "D3", "A2", "E2"],
   "tempo": 110,
   "timeSignature": [4, 4],
   "bars": [

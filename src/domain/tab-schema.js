@@ -25,6 +25,7 @@
  * - `fret` можна пропустити лише для заглушеної ноти (`mute`): у табі X часто стоїть без ладу.
  * - `harmonicFret` — лад, над яким торкаються струни для флажолета (`<24>` поруч з AH).
  *   Звучить висота цього ладу, а не `fret`. Якщо поля немає, висоту визначає `fret`.
+ *   Може бути більшим за `MAX_FRET` (див. `MAX_HARMONIC_FRET`): торкаються над струною вище грифа.
  * @typedef {{ string: number, fret?: number, harmonicFret?: number, techniques: Technique[] }} Note
  */
 
@@ -39,15 +40,20 @@
  */
 
 /**
- * Розібраний таб. `tuning` — висоти струн від 6-ї (найтовщої) до 1-ї, наприклад `['E2','A2','D3','G3','B3','E4']`.
+ * Розібраний таб. `tuning` — висоти струн у порядку нумерації струн: `tuning[0]` — 1-ша (найтонша),
+ * `tuning[5]` — 6-та, наприклад `['E4','B3','G3','D3','A2','E2']`. Тож висота відкритої струни —
+ * `tuning[note.string - 1]` (ADR-0016).
  * `sourceHash` — SHA-256 оригінального файлу (hex), за ним знаходиться файл в OPFS.
  * Ритму немає (ADR-0006), тож `tempo` і `timeSignature` — лише довідкові й необов'язкові.
+ * `capo` — лад, на якому стоїть каподастр (з позначки «Capo fret n» у PDF). Лади в табі рахуються
+ * від капо, тож звучить `tuning + capo + fret`. Немає поля — капо немає.
  * @typedef {{
  *   id: string,
  *   schemaVersion: 1,
  *   sourceHash: string,
  *   tuning: string[],
  *   tempo?: number,
+ *   capo?: number,
  *   timeSignature?: [number, number],
  *   bars: Bar[],
  * }} Tab
@@ -70,6 +76,17 @@ export const TECHNIQUES = Object.freeze([
 
 export const STRING_COUNT = 6;
 export const MAX_FRET = 24;
+
+/**
+ * Найвищий лад торкання штучного флажолета. Штучний флажолет: притискають лад `fret`,
+ * а торкаються струни на 12, 19 або 24 лади вище (октава, октава + квінта, дві октави).
+ * `fret` буває до 24, тож лад торкання — до 24 + 24 = 48. Над грифом ладів немає,
+ * але табулатура все одно пише лад торкання числом (`<25>`, `<26>` у «Добрий вечір»).
+ */
+export const MAX_HARMONIC_FRET = MAX_FRET + 24;
+
+/** Каподастр ставлять на лади 1…MAX_FRET (на практиці до ~12, але схема не вгадує). */
+export const MAX_CAPO = MAX_FRET;
 
 /**
  * Заморожує об'єкт разом з усіма вкладеними, щоб спільну схему ніхто не змінив випадково.
@@ -106,6 +123,7 @@ export const TAB_SCHEMA = deepFreeze({
       items: { type: 'string', pattern: '^[A-G][#b]?[0-9]$' },
     },
     tempo: { type: 'number', exclusiveMinimum: 0, maximum: 500 },
+    capo: { type: 'integer', minimum: 1, maximum: MAX_CAPO },
     timeSignature: {
       type: 'array',
       minItems: 2,
@@ -148,7 +166,7 @@ export const TAB_SCHEMA = deepFreeze({
       properties: {
         string: { type: 'integer', minimum: 1, maximum: STRING_COUNT },
         fret: { type: 'integer', minimum: 0, maximum: MAX_FRET },
-        harmonicFret: { type: 'integer', minimum: 0, maximum: MAX_FRET },
+        harmonicFret: { type: 'integer', minimum: 0, maximum: MAX_HARMONIC_FRET },
         techniques: {
           type: 'array',
           uniqueItems: true,
