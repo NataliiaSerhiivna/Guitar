@@ -14,6 +14,10 @@ PDF і .gp у репозиторій не потрапляють (примітк
 | `all.mjs` | прогін усіх PDF у теці (таблиця з розділу 1 дослідження) |
 | `compare-gp.mjs` | чотири метрики проти .gp (alphaTab) і перевірка правила дужок (розділи 2–3) |
 | `dump.mjs`, `dbg.mjs`, `gp-dump.mjs` | налагодження: сирий текст сторінки, риски одного стану, такти .gp |
+| `bars-diag.mjs`, `events-diag.mjs` | діагностика метрик 1–2 (розділ 3 дослідження) |
+| `marks.mjs` | де стоять позначки прийомів відносно стану (підготовка до повного парсера) |
+
+Повний парсер — `src/adapters/pdf-tab-parser.js`; його інструменти — `tools/parse-pdf.mjs` і `tools/compare-gp.mjs`.
 
 ```powershell
 node tools/proto/run.mjs "C:/Users/User/Desktop/Гітара/Мовчати.pdf" test/fixtures/private/movchaty-bars-1-4.json
