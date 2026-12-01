@@ -1,7 +1,7 @@
 // Математика калібрування складності (tools/lib/calibration.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { simplexGrid, mae, ranks, spearman, fitWeights, leaveOneOut, linearFit, leaveOneOutLinear, leaveOneOutMean } from '../../tools/lib/calibration.mjs';
+import { simplexGrid, mae, ranks, spearman, fitWeights, leaveOneOut, linearFit, leaveOneOutLinear, leaveOneOutMean, capByRule } from '../../tools/lib/calibration.mjs';
 
 /** Лінійне передбачення без округлення: 100 × Σ w·f. */
 const linear = (/** @type {number[]} */ f, /** @type {number[]} */ w) => 100 * f.reduce((s, x, i) => s + x * w[i], 0);
@@ -70,4 +70,18 @@ test('leaveOneOutLinear: на точній прямій похибка 0', () =>
 
 test('leaveOneOutMean: передбачення — середня решти', () => {
   assert.deepEqual(leaveOneOutMean([10, 20, 30]).predicted, [25, 20, 15]);
+});
+
+test('fitWeights і leaveOneOut на замалій вибірці кидають зрозумілу помилку', () => {
+  assert.throws(() => fitWeights([], [], linear, 0.1), /немає жодної пісні/);
+  assert.throws(() => leaveOneOut([[0.5]], [50], linear, 0.1), /щонайменше 2/);
+});
+
+test('capByRule: максимум угору до 0,1 для часток і 0,5 для решти; кратне кроку лишається', () => {
+  assert.equal(capByRule(0.79, 'частка'), 0.8);
+  assert.ok(Math.abs(capByRule(0.3, 'частка') - 0.3) < 1e-12);
+  assert.equal(capByRule(3, 'ладів'), 3);
+  assert.equal(capByRule(1.22, 'ладів'), 1.5);
+  assert.equal(capByRule(7.5, 'нот/с'), 7.5);
+  assert.equal(capByRule(0, 'ладів'), 0.5);
 });

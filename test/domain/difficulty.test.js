@@ -168,6 +168,20 @@ test('assumedTempo: є, якщо темпу в табі немає', () => {
   assert.equal(computeDifficulty(/** @type {Tab} */ (rest)).assumedTempo, true);
 });
 
+test('assumedTimeSignature: є, якщо розміру в табі немає; 6/8 рахується як 3 чверті', () => {
+  assert.equal(computeDifficulty(tab([[[n(1, 0)]]])).assumedTimeSignature, true);
+  const t68 = tab([[[n(1, 0)], [n(1, 2)], [n(1, 0)]]], { timeSignature: [6, 8] });
+  assert.equal(computeDifficulty(t68).assumedTimeSignature, false);
+  // 60 BPM, 6/8 = 3 чверті = 3 с, 3 ноти → 1 н/с; без розміру (4/4, 4 с) було б 0,75.
+  close(measureFactors(t68).density, 1);
+});
+
+test('натуральний флажолет — позиція лівої руки: рахується в переходах, як притиснута нота', () => {
+  // Рука торкається струни над 12-м ладом: перехід 2 → 12 → 2 = середній зсув 10.
+  const t = tab([[[n(1, 2)], [n(1, 12, ['harmonic'])], [n(1, 2)]]]);
+  close(measureFactors(t).shifts, 10);
+});
+
 test('функція не змінює таб', () => {
   const t = structuredClone(SYNTHETIC);
   computeDifficulty(t);
@@ -183,8 +197,8 @@ const base = () =>
     [[n(2, 1)], [n(3, 2)], [n(4, 2), n(5, 3)], [n(3, 2)]],
   ]);
 
-test('більше технік → рівень не нижчий (з будь-якими вагами, зокрема лише на техніках)', () => {
-  for (const weights of [DEFAULT_WEIGHTS, only('techniques')]) {
+test('більше технік → рівень не нижчий з рівними вагами і з вагою лише на кожному чиннику', () => {
+  for (const weights of [DEFAULT_WEIGHTS, ...FACTORS.map((f) => only(f.id))]) {
     let t = base();
     let previous = computeDifficulty(t, weights).level;
     for (const technique of /** @type {Technique[]} */ (['hammer', 'pull', 'slide', 'bend', 'artificial-harmonic'])) {
@@ -194,7 +208,8 @@ test('більше технік → рівень не нижчий (з будь-
       assert.ok(level >= previous, `${technique}: ${level} < ${previous}`);
       previous = level;
     }
-    assert.ok(previous > computeDifficulty(base(), weights).level, 'п’ять прийомів мають підвищити рівень');
+    // Прийоми не змінюють решти чинників, тож рівень зростає лише там, де техніки мають вагу.
+    if (weights.techniques > 0) assert.ok(previous > computeDifficulty(base(), weights).level, 'п’ять прийомів мають підвищити рівень');
   }
 });
 

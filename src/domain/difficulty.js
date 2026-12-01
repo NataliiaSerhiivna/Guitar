@@ -14,7 +14,7 @@
 
 /** Темп, якщо в табі його немає (у PDF «♩ = n» є не завжди). Результат тоді має `assumedTempo: true`. */
 export const DEFAULT_TEMPO = 90;
-/** Розмір, якщо в табі його немає (парсер PDF розміру не витягує). */
+/** Розмір, якщо в табі його немає (парсер PDF розміру не витягує; у M6 його вводять вручну). Результат тоді має `assumedTimeSignature: true`. */
 export const DEFAULT_TIME_SIGNATURE = /** @type {[number, number]} */ ([4, 4]);
 /** Перцентиль для розтяжок: одна незручна подія не визначає всю пісню. */
 export const STRETCH_PERCENTILE = 0.9;
@@ -30,7 +30,9 @@ export const STRETCH_PERCENTILE = 0.9;
 const playedNotes = (event) => event.notes.filter((n) => !n.techniques.includes('parenthesized'));
 
 /**
- * Притиснуті лади події: без відкритих струн (0) і заглушених нот без ладу.
+ * Лади, де стоїть ліва рука: без відкритих струн (0) і заглушених нот.
+ * Натуральний флажолет (`harmonic`) лишається: лівою рукою торкаються струни над цим ладом,
+ * тож рука переходить туди так само, як до притиснутої ноти (ADR-0017).
  * @param {Event} event
  * @returns {number[]}
  */
@@ -62,7 +64,8 @@ export function percentile(xs, p) {
 }
 
 /**
- * Тривалість такту в секундах: чисельник × (4 / знаменник) чвертей, темп — у чвертях за хвилину.
+ * Тривалість такту в секундах: чисельник × (4 / знаменник) чвертей, темп — у чвертях за хвилину
+ * (так його пише Guitar Pro і в 6/8: такт 6/8 — 3 чверті).
  * @param {Tab} tab
  */
 export function barSeconds(tab) {
@@ -80,8 +83,9 @@ const pairs = (xs) => xs.slice(1).map((x, i) => /** @type {[T, T]} */ ([xs[i], x
 
 /**
  * Чинники складності як дані (правило 5): `measure` — сире значення, `cap` — значення, з якого чинник = 1.
- * Межа — найбільше значення серед 12 пісень користувачки, округлене вгору (docs/research/difficulty.md, ADR-0017):
- * найскладніша за чинником пісня не впирається в 1, і є запас для нових.
+ * Межа — найбільше значення серед 12 пісень користувачки, округлене вгору до кроку 0,1 для часток і 0,5 для решти
+ * (ADR-0017). Значення, кратне кроку, не змінюється, тож найскладніша за чинником пісня може дати рівно 1.
+ * Відповідність правилу друкує `node tools/calibrate-difficulty.mjs` (docs/research/difficulty.md).
  * @type {ReadonlyArray<{ id: FactorId, unit: string, cap: number, measure: (tab: Tab) => number }>}
  */
 export const FACTORS = Object.freeze([
@@ -89,14 +93,14 @@ export const FACTORS = Object.freeze([
     // Нот за секунду в середньому по тактах.
     id: 'density',
     unit: 'нот/с',
-    cap: 8,
+    cap: 7.5,
     measure: (tab) => mean(playedBars(tab).map((bar) => bar.events.flatMap(playedNotes).length / barSeconds(tab))),
   },
   {
     // Розтяжка події: найбільша відстань між притиснутими ладами; 90-й перцентиль по подіях з ≥2 такими ладами.
     id: 'stretch',
     unit: 'ладів',
-    cap: 4,
+    cap: 3,
     measure: (tab) =>
       percentile(
         allEvents(tab)
@@ -199,10 +203,16 @@ export function levelOf(normalized, weights = DEFAULT_WEIGHTS) {
  * Складність табу.
  * @param {Tab} tab
  * @param {Readonly<FactorValues>} [weights]
- * @returns {{ level: number, raw: FactorValues, factors: FactorValues, assumedTempo: boolean }}
+ * @returns {{ level: number, raw: FactorValues, factors: FactorValues, assumedTempo: boolean, assumedTimeSignature: boolean }}
  */
 export function computeDifficulty(tab, weights = DEFAULT_WEIGHTS) {
   const raw = measureFactors(tab);
   const factors = normalizeFactors(raw);
-  return { level: levelOf(factors, weights), raw, factors, assumedTempo: tab.tempo === undefined };
+  return {
+    level: levelOf(factors, weights),
+    raw,
+    factors,
+    assumedTempo: tab.tempo === undefined,
+    assumedTimeSignature: tab.timeSignature === undefined,
+  };
 }

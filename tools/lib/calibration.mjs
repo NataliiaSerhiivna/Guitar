@@ -84,6 +84,7 @@ export function spearman(a, b) {
  * @returns {{ weights: number[], mae: number }}
  */
 export function fitWeights(rows, scores, predict, step) {
+  if (!rows.length) throw new Error('fitWeights: немає жодної пісні для підбору ваг');
   let best = { weights: /** @type {number[]} */ ([]), mae: Infinity };
   for (const w of simplexGrid(rows[0].length, step)) {
     const e = mae(rows.map((r) => predict(r, w)), scores);
@@ -102,6 +103,7 @@ export function fitWeights(rows, scores, predict, step) {
  * @returns {{ predicted: number[], mae: number, spearman: number }}
  */
 export function leaveOneOut(rows, scores, predict, step) {
+  if (rows.length < 2) throw new Error('leaveOneOut: потрібно щонайменше 2 пісні');
   const predicted = rows.map((row, i) => {
     const { weights } = fitWeights(
       rows.filter((_, j) => j !== i),
@@ -112,6 +114,18 @@ export function leaveOneOut(rows, scores, predict, step) {
     return predict(row, weights);
   });
   return { predicted, mae: mae(predicted, scores), spearman: spearman(predicted, scores) };
+}
+
+/**
+ * Межа нормалізації за правилом ADR-0017: найбільше значення чинника, округлене вгору
+ * до кроку 0,1 для часток (одиниця «частка») і 0,5 для решти. Значення, що вже кратне кроку, лишається.
+ * @param {number} max
+ * @param {string} unit
+ */
+export function capByRule(max, unit) {
+  const step = unit === 'частка' ? 0.1 : 0.5;
+  // Округлення до 1e-9 прибирає похибку ділення з рухомою комою (0,3 / 0,1 = 2,9999…).
+  return Math.max(step, Math.ceil(Math.round((max / step) * 1e9) / 1e9) * step);
 }
 
 /**

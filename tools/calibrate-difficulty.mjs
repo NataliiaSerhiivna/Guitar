@@ -5,7 +5,7 @@
 import { readFile } from 'node:fs/promises';
 import { createPdfTabParser } from '../src/adapters/pdf-tab-parser.js';
 import { FACTORS, measureFactors, normalizeFactors, levelOf, DEFAULT_WEIGHTS } from '../src/domain/difficulty.js';
-import { fitWeights, leaveOneOut, leaveOneOutLinear, leaveOneOutMean, linearFit, mae, spearman } from './lib/calibration.mjs';
+import { capByRule, fitWeights, leaveOneOut, leaveOneOutLinear, leaveOneOutMean, linearFit, mae, spearman } from './lib/calibration.mjs';
 
 const step = Number(process.argv[2] ?? 0.05);
 const PDF_DIR = new URL('../test/fixtures/private/pdf/', import.meta.url);
@@ -18,11 +18,13 @@ const predict = (/** @type {number[]} */ f, /** @type {number[]} */ w) =>
   levelOf(/** @type {any} */ (Object.fromEntries(ids.map((id, i) => [id, f[i]]))), /** @type {any} */ (Object.fromEntries(ids.map((id, i) => [id, w[i]]))));
 
 const songs = [];
-for (const [file, score] of Object.entries(scoresByFile)) {
+for (const [file, { score, timeSignature }] of Object.entries(scoresByFile)) {
   const parsed = await createPdfTabParser().parse(new Uint8Array(await readFile(new URL(file, PDF_DIR))));
   if (parsed.kind !== 'tab') throw new Error(`${file}: ${parsed.kind}`);
-  const raw = measureFactors(parsed.tab);
-  songs.push({ file, score, tempo: parsed.tab.tempo, raw, norm: normalizeFactors(raw) });
+  // Розмір парсер не витягує, тож його задано вручну — так само, як у M6 на екрані перевірки.
+  const tab = { ...parsed.tab, timeSignature };
+  const raw = measureFactors(tab);
+  songs.push({ file, score, tempo: tab.tempo, timeSignature, raw, norm: normalizeFactors(raw) });
 }
 const rows = songs.map((s) => ids.map((id) => s.norm[id]));
 const scores = songs.map((s) => s.score);
@@ -30,8 +32,17 @@ const fmt = (/** @type {number} */ x, d = 2) => x.toFixed(d);
 const name = (/** @type {string} */ file) => file.replace(/\.pdf$/, '');
 const weightsText = (/** @type {number[]} */ w) => ids.map((id, i) => `${id} ${fmt(w[i])}`).join(', ');
 
-console.log(`| Пісня | Темп | ${FACTORS.map((f) => `${f.id} (${f.unit})`).join(' | ')} | Оцінка |`);
-for (const s of songs) console.log(`| ${name(s.file)} | ${s.tempo ?? '—'} | ${ids.map((id) => `${fmt(s.raw[id])} → ${fmt(s.norm[id])}`).join(' | ')} | ${s.score} |`);
+// Межі нормалізації: правило ADR-0017 проти констант у коді.
+console.log('| Чинник | Максимум серед пісень | Межа за правилом | Межа в коді |');
+for (const f of FACTORS) {
+  const max = Math.max(...songs.map((s) => s.raw[f.id]));
+  const rule = capByRule(max, f.unit);
+  console.log(`| ${f.id} (${f.unit}) | ${fmt(max)} | ${rule} | ${f.cap}${Math.abs(rule - f.cap) > 1e-9 ? ' ✗ НЕ ЗБІГАЄТЬСЯ' : ''} |`);
+}
+
+console.log(`
+| Пісня | Темп | Розмір | ${FACTORS.map((f) => `${f.id} (${f.unit})`).join(' | ')} | Оцінка |`);
+for (const s of songs) console.log(`| ${name(s.file)} | ${s.tempo ?? '—'} | ${s.timeSignature.join('/')} | ${ids.map((id) => `${fmt(s.raw[id])} → ${fmt(s.norm[id])}`).join(' | ')} | ${s.score} |`);
 
 // Кореляція кожного чинника окремо з оцінками.
 console.log('\nСпірмен чинник ↔ оцінка:', ids.map((id, i) => `${id} ${fmt(spearman(rows.map((r) => r[i]), scores))}`).join(', '));
