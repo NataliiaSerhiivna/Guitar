@@ -2,6 +2,7 @@
 // а тест під'єднання (test/app/compose.test.js) — з адаптерами в пам'яті і з фабриками-шпигунами.
 // Тут видно, кому передано кожного записувача: його отримує лише власник із таблиці «Сховища» в architecture.md.
 import { createImportTab } from './import-tab.js';
+import { createListen } from './listen.js';
 import { createManageSongs } from './manage-songs.js';
 import { createManageSettings } from './manage-settings.js';
 import { createTuner } from './tuner.js';
@@ -15,6 +16,7 @@ export const FACTORIES = Object.freeze({
   ImportTab: createImportTab,
   ManageSettings: createManageSettings,
   Tuner: createTuner,
+  Listen: createListen,
 });
 
 /**
@@ -49,7 +51,9 @@ export function compose(env, factories = FACTORIES) {
   const manageSettings = factories.ManageSettings({ settings: records.settings });
   // Тюнер лише читає налаштування: записувач — у ManageSettings (ADR-0022).
   const tuner = factories.Tuner({ pitchStream: env.pitchStream, settings: records.settings.reader });
-  return { manageSongs, importTab, manageSettings, tuner };
+  // «Слухаю» (M10, ADR-0025) нічого не записує: налаштування лише читає. Спробу в журнал запише Practice (M11).
+  const listen = factories.Listen({ pitchStream: env.pitchStream, settings: records.settings.reader });
+  return { manageSongs, importTab, manageSettings, tuner, listen };
 }
 
 /** @typedef {ReturnType<typeof compose>} Services */

@@ -95,8 +95,9 @@ for (const { where, owner } of OWNERS) {
   });
 }
 
-test('справжнє збирання дає сервіси ImportTab, ManageSongs, ManageSettings і Tuner', () => {
+test('справжнє збирання дає сервіси ImportTab, ManageSongs, ManageSettings, Tuner і Listen', () => {
   const services = compose(environment());
+  assert.equal(typeof services.listen.start, 'function');
   assert.equal(typeof services.importTab.prepare, 'function');
   assert.equal(typeof services.manageSongs.list, 'function');
   assert.equal(typeof services.manageSettings.update, 'function');
@@ -108,6 +109,13 @@ test('settings: записувача отримує саме ManageSettings, т�
   assert.ok(reachable(deps.ManageSettings).has(env.records.settings.writer));
   assert.ok(!reachable(deps.Tuner).has(env.records.settings.writer));
   assert.ok(reachable(deps.Tuner).has(env.records.settings.reader));
+});
+
+test('Listen: лише читач налаштувань, жодного записувача (M10, ADR-0025)', () => {
+  const { env, deps } = spyCompose();
+  const reach = reachable(deps.Listen);
+  assert.ok(reach.has(env.records.settings.reader));
+  for (const store of Object.values(env.records)) assert.ok(!reach.has(store.writer));
 });
 
 test('ManageSongs: записувачі пісень і нотаток, таби — лише читач (M7)', () => {

@@ -1,0 +1,178 @@
+// M10: режим «слухаю» на екрані пісні — курсор «чекає ноту» (spec F6, з M9), кольори нот (F10), підсумок (F11).
+// Справжній сервіс Listen (src/app/listen.js, через Vite) з імітованим мікрофоном: тест сам «грає» ноти кадрами,
+// тож перевіряється весь ланцюг UI → app → domain без аудіо. Таб — публічна фікстура (такти 1–4 The Last of Us),
+// тож тест іде і в CI. Справжній запис через фейковий мікрофон Chrome — e2e/listen-guitar.spec.js.
+// Тіла page.evaluate виконуються в браузері, тому браузерні глобальні імена оголошено явно.
+/* global document, window */
+import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+const TAB = JSON.parse(readFileSync(new URL('../test/fixtures/tabs/the-last-of-us-bars-1-4.json', import.meta.url), 'utf8'));
+
+/**
+ * Створює <song-view> з табом і справжнім Listen на імітованому мікрофоні. У вікні — `__mic`:
+ * `play(назва)` шле кадри ноти, `release()` завершує старт мікрофона (якщо `holdStart`), `active` — відкриті підписки.
+ * @param {import('@playwright/test').Page} page
+ * @param {{ holdStart?: boolean }} [options]
+ */
+async function mount(page, { holdStart = false } = {}) {
+  await page.evaluate(
+    async ({ tab, holdStart }) => {
+      const { createListen } = await import('/src/app/listen.js');
+      const { LISTEN_TOLERANCES } = await import('/src/domain/listening.js');
+      const { midiToHz, noteNameToMidi } = await import('/src/domain/pitch.js');
+      /** @type {Set<(e: { hz: number, confidence: number, t: number }) => void>} */
+      const active = new Set();
+      /** @type {(() => void)[]} */
+      const waiting = [];
+      let t = 0;
+      const pitchStream = {
+        /** @param {(e: { hz: number, confidence: number, t: number }) => void} onPitch */
+        async start(onPitch) {
+          if (holdStart) await new Promise((resolve) => waiting.push(() => resolve(undefined)));
+          active.add(onPitch);
+          return { stop: async () => void active.delete(onPitch) };
+        },
+      };
+      /** @type {any} */ (window).__mic = {
+        active,
+        release: () => waiting.splice(0).forEach((f) => f()),
+        /** @param {string} name */
+        play(name) {
+          for (let i = 0; i < LISTEN_TOLERANCES.minFrames; i += 1) {
+            for (const listener of active) listener({ hz: midiToHz(noteNameToMidi(name)), confidence: 0.99, t: (t += 21) });
+          }
+          t += 300;
+        },
+      };
+      const services = {
+        manageSongs: {
+          openSong: async () => ({ song: { id: 's', title: 'The Last of Us', artist: '' }, tab, notes: [] }),
+          listNotes: async () => [],
+        },
+        listen: createListen({ pitchStream, settings: { get: async () => undefined } }),
+      };
+      const view = /** @type {any} */ (document.createElement('song-view'));
+      view.services = services;
+      view.songId = 's';
+      document.getElementById('app')?.replaceChildren(view);
+    },
+    { tab: TAB, holdStart },
+  );
+  await expect(page.locator('tab-view button[data-bar]')).toHaveCount(4);
+}
+
+/** Група події в Shadow DOM <tab-view>. @param {import('@playwright/test').Page} page @param {number} bar @param {number} event */
+const ev = (page, bar, event) => page.locator(`tab-view button[data-bar="${bar}"] g[data-event="${event}"]`);
+/** @param {import('@playwright/test').Page} page @param {string} name */
+const play = (page, name) => page.evaluate((n) => /** @type {any} */ (window).__mic.play(n), name);
+const activeMics = (/** @type {import('@playwright/test').Page} */ page) => page.evaluate(() => /** @type {any} */ (window).__mic.active.size);
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('song-library')).toBeVisible();
+});
+
+test('курсор чекає ноту: влучання — зелене, курсор далі; зайва нота — курсор стоїть; пропуск — червоне', async ({ page }) => {
+  await mount(page);
+  // Такт 2 — фрагмент: виділення задає, що слухати.
+  await page.locator('tab-view button[data-bar="2"]').click();
+  await expect(page.locator('.listen-status')).toContainText('Слухатиму такт 2');
+  await page.getByRole('button', { name: 'Слухаю' }).click();
+  await expect(page.getByRole('button', { name: 'Стоп' })).toBeVisible();
+  // Курсор — на першій події такту 2 (B4: 1-ша струна, лад 7).
+  await expect(ev(page, 2, 0)).toHaveAttribute('data-cursor', '');
+  await expect(page.locator('.listen-status')).toContainText('Чекаю ноту: такт 2, подія 1');
+
+  await play(page, 'B4');
+  await expect(ev(page, 2, 0)).toHaveAttribute('data-status', 'hit');
+  await expect(ev(page, 2, 0)).not.toHaveAttribute('data-cursor');
+  await expect(ev(page, 2, 1)).toHaveAttribute('data-cursor', '');
+
+  // C#2 немає ні в такті, ні в відзвуку: зайва нота, курсор стоїть.
+  await play(page, 'C#2');
+  await expect(ev(page, 2, 1)).toHaveAttribute('data-cursor', '');
+
+  // Подію 2.1 (B3) пропущено: зіграно G3 з події 2.2.
+  await play(page, 'G3');
+  await expect(ev(page, 2, 1)).toHaveAttribute('data-status', 'skip');
+  await expect(ev(page, 2, 2)).toHaveAttribute('data-status', 'hit');
+  await expect(ev(page, 2, 3)).toHaveAttribute('data-cursor', '');
+
+  // Колір влучання — з tokens.css (--color-success), пропуску — --color-danger.
+  const [hit, skip, success, danger] = await page.evaluate(() => {
+    const root = /** @type {ShadowRoot} */ (document.querySelector('tab-view')?.shadowRoot);
+    const fill = (/** @type {string} */ sel) => window.getComputedStyle(/** @type {Element} */ (root.querySelector(sel))).fill;
+    const token = (/** @type {string} */ name) => window.getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return [fill('button[data-bar="2"] g[data-event="0"] .fret'), fill('button[data-bar="2"] g[data-event="1"] .fret'), token('--color-success'), token('--color-danger')];
+  });
+  const rgb = (/** @type {string} */ hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+  expect(hit).toBe(rgb(success));
+  expect(skip).toBe(rgb(danger));
+
+  await page.getByRole('button', { name: 'Стоп' }).click();
+  await expect(page.locator('.listen-summary')).toBeVisible();
+  await expect(page.locator('.listen-mistakes')).toHaveText('2 (пропущено 1, зайвих 1)');
+  await expect(page.locator('.listen-problem-bars')).toHaveText('2 (2)');
+  expect(await activeMics(page)).toBe(0);
+});
+
+test('фрагмент пройдено — мікрофон вимикається сам, підсумок 100 %', async ({ page }) => {
+  await mount(page);
+  await page.locator('tab-view button[data-bar="4"]').click();
+  await page.getByRole('button', { name: 'Слухаю' }).click();
+  await expect(page.getByRole('button', { name: 'Стоп' })).toBeVisible();
+  const notes = await page.evaluate(async (tab) => {
+    const { expectedSequence } = await import('/src/domain/listening.js');
+    const { midiToNoteName } = await import('/src/domain/pitch.js');
+    return expectedSequence(tab, { fromBar: 4, toBar: 4 }).map((e) => midiToNoteName(e.required[0]));
+  }, TAB);
+  for (const n of notes) await play(page, n);
+  await expect(page.locator('.listen-accuracy')).toHaveText('100 %');
+  await expect(page.getByRole('button', { name: 'Слухаю' })).toBeVisible();
+  await expect(page.locator('.listen-status')).toHaveText('Фрагмент пройдено.');
+  expect(await activeMics(page)).toBe(0);
+});
+
+test('акорд: статус каже, що перевірка приблизна (ADR-0011), подія позначена як поліфонічна', async ({ page }) => {
+  await mount(page);
+  await page.locator('tab-view button[data-bar="1"]').click();
+  await page.getByRole('button', { name: 'Слухаю' }).click();
+  await expect(ev(page, 1, 0)).toHaveAttribute('data-polyphonic', '');
+  await expect(page.locator('.listen-status')).toContainText('Акорд: перевірка приблизна');
+  // Зіграно лише бас (E2) — подію зараховано.
+  await play(page, 'E2');
+  await expect(ev(page, 1, 0)).toHaveAttribute('data-status', 'hit');
+});
+
+// Правило 11 CLAUDE.md: пішли з пісні, поки мікрофон вмикався (браузер питав дозвіл), — коли старт завершиться,
+// мікрофон має одразу вимкнутися. Падає, якщо прибрати перевірку покоління в toggleListening.
+test('вихід з пісні під час старту мікрофона — мікрофон не лишається увімкненим', async ({ page }) => {
+  await mount(page, { holdStart: true });
+  await page.getByRole('button', { name: 'Слухаю' }).click();
+  await expect(page.getByRole('button', { name: 'Слухаю' })).toBeDisabled();
+  // Не view.remove(): у SongView є власний метод remove(id) — видалення нотатки, він перекриває Element.remove.
+  await page.evaluate(() => document.getElementById('app')?.replaceChildren());
+  await page.evaluate(() => /** @type {any} */ (window).__mic.release());
+  await expect.poll(() => activeMics(page)).toBe(0);
+  // І подій від нього вже ніхто не обробляє: курсор не рухається, бо елемента немає, а сервіс не падає.
+  await play(page, 'G4');
+});
+
+test('відмова в мікрофоні — повідомлення, курсор прибрано, можна спробувати ще раз', async ({ page }) => {
+  await mount(page);
+  await page.evaluate(() => {
+    const view = /** @type {any} */ (document.querySelector('song-view'));
+    const real = view.services.listen;
+    let denied = false;
+    view.services = {
+      ...view.services,
+      listen: { ...real, start: (/** @type {any[]} */ ...args) => (denied ? real.start(...args) : ((denied = true), Promise.reject(new DOMException('ні', 'NotAllowedError')))) },
+    };
+  });
+  await page.getByRole('button', { name: 'Слухаю' }).click();
+  await expect(page.locator('.listen-error')).toContainText('Немає доступу до мікрофона');
+  await expect(page.locator('tab-view g[data-cursor]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Слухаю' }).click();
+  await expect(page.getByRole('button', { name: 'Стоп' })).toBeVisible();
+});

@@ -595,3 +595,37 @@ textarea {
   flex: 1 1 var(--field-min-width);
   white-space: pre-wrap;
 }
+
+/* ---------- Режим «слухаю» (M10, ADR-0025) ---------- */
+.listen-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.listen-card .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.listen-status {
+  color: var(--color-text-muted);
+}
+
+.listen-summary dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+}
+
+.listen-summary dd {
+  margin: 0;
+  font-weight: var(--font-weight-medium);
+}
+
+.listen-summary[hidden] {
+  display: none;
+}

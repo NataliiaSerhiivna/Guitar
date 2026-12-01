@@ -8,7 +8,7 @@
 ```mermaid
 flowchart TB
   UI["UI — src/ui<br/>Бібліотека · Імпорт/перевірка · Перегляд табу (власний SVG, ADR-0023) · Практика · Тюнер · Журнал"]
-  APP["Сервіси застосунку — src/app<br/>ImportTab · ManageSongs · ManageSettings · Tuner · Practice · Record · Progress"]
+  APP["Сервіси застосунку — src/app<br/>ImportTab · ManageSongs · ManageSettings · Tuner · Listen · Practice · Record · Progress"]
   DOM["Домен — src/domain (чисті функції)<br/>модель табу + JSON Schema (дані) · інваріанти табу · складність · порівняння нот · підсумок · висота ноти табу + нота↔частота + YIN + тюнер + налаштування"]
   PORTS["Порти — src/ports<br/>TabSource · TabValidator · SongRepo · TabRepo · NoteRepo · SessionLog<br/>RecordingStore · PitchStream · Recorder · Clock · Hasher · IdGenerator"]
   AD["Адаптери — src/adapters<br/>PdfTabParser(pdf.js) · AsciiTabParser (не в MVP, M3 пропущено) · AjvTabValidator(ajv) · WebCrypto · IndexedDB · OPFS<br/>WebAudio+AudioWorklet(YIN) · MediaRecorder · AudioContext-метроном"]
@@ -65,7 +65,7 @@ Settings     { a4: 415..466 /* Гц, 440 */, tuningId: 'standard'|'half-step-dow
 | Аудіозаписи | OPFS `/recordings/{id}.webm` | файл, дописується частинами | Recorder |
 | Метадані записів | IndexedDB `recordings` | Recording | Record |
 | Журнал занять | IndexedDB `sessions` | SessionEvent, лише додавання | Practice |
-| Налаштування | IndexedDB `settings` | один запис: A4, стрій тюнера (ADR-0022); допуски «слухаю» — M10 | ManageSettings |
+| Налаштування | IndexedDB `settings` | один запис: A4, стрій тюнера (ADR-0022); допуски «слухаю» — не тут, а константи домену (ADR-0025) | ManageSettings |
 
 ## Потоки даних
 
@@ -97,10 +97,13 @@ sequenceDiagram
 ### 2. Практика (режим «слухаю»)
 ```
 Мікрофон → AudioWorklet (окремий потік) → YIN → PitchEvent{hz, confidence, t}
-→ Practice: hz → MIDI з A4 (ManageSettings); очікувана висота — domain.notePitch (ADR-0021)
-→ domain.match(expected, event) → {hit|miss|skip} → UI (колір, курсор)
-→ кінець спроби → domain.summarize → SessionLog.append(SessionEvent)
+→ Listen (лише читає A4 з settings): domain.trackOnset → початок ноти (ціле MIDI)
+→ domain.match(expected, attempt, midi) → {hit | optional | ringing | extra} і новий стан спроби → UI (курсор, колір)
+   expected = domain.expectedSequence(tab, такти) — висоти з domain.notePitch (ADR-0021), такти в порядку на папері (ADR-0024)
+→ кінець фрагмента або «Стоп» → domain.summarize → UI (підсумок)
+→ [M11] Practice: SessionLog.append(SessionEvent з підсумку)
 ```
+Listen нічого не записує; два одночасні старти йдуть по черзі. Допуски — `LISTEN_TOLERANCES` у домені, обрані на записі (research/listening.md, ADR-0025).
 
 ### 3. Запис
 ```

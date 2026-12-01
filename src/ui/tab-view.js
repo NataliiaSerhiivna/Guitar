@@ -4,6 +4,8 @@
 // курсора (M9) і фарбування нот (M10) зміною класу, без перемальовування.
 // Shadow DOM: стилі лише var(--…) з tokens.css, змінні успадковуються крізь межу дерева (ADR-0020).
 // Клік по такту шле подію `bar-click` з `{ bar, extend }` (extend — Shift); що виділено, вирішує власник.
+// Режим «слухаю» (M10, ADR-0025): властивість `practice` — курсор «чекає ноту» (spec F6) і стан подій
+// (влучено / пропущено, spec F10) як атрибути `data-cursor`, `data-status`, `data-polyphonic` на групі події.
 import { barDescription, GEOMETRY, layoutBar } from './tab-view-layout.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -42,10 +44,19 @@ const STYLE = `
   .note-flag { fill: transparent; }
   .has-note .number { fill: var(--color-accent-strong); font-weight: var(--font-weight-bold); }
   .has-note .note-flag { fill: var(--color-accent-strong); }
+  .cursor-mark { fill: transparent; }
+  [data-cursor] .cursor-mark { fill: var(--color-accent-strong); }
+  [data-cursor] .fret { fill: var(--color-accent-strong); font-weight: var(--font-weight-bold); }
+  [data-status='hit'] .fret { fill: var(--color-success); }
+  [data-status='skip'] .fret { fill: var(--color-danger); }
+  [data-status='skip'] .cursor-mark { fill: var(--color-danger); }
+  [data-status='optional-skip'] .fret { fill: var(--color-text-muted); }
 `;
 
 /** Товщина ліній і обведення цифр — в одиницях viewBox, як решта геометрії (не CSS-розміри). */
 const STROKE = Object.freeze({ line: 0.4, fretHalo: 3, flag: 1.2 });
+/** Позначка курсора під подією — в одиницях viewBox: ширина і висота риски під 6-ю струною. */
+const CURSOR_MARK = Object.freeze({ width: 8, height: 1.5, gap: 2.5 });
 
 /**
  * Елемент SVG з атрибутами.
@@ -76,6 +87,16 @@ function barSvg(layout) {
   );
   for (const event of layout.events) {
     const group = svgEl('g', { 'data-event': event.index });
+    // Курсор «чекає ноту» — риска під подією (поки курсора немає, прозора).
+    group.append(
+      svgEl('rect', {
+        class: 'cursor-mark',
+        x: event.x - CURSOR_MARK.width / 2,
+        y: height - g.bottom + CURSOR_MARK.gap,
+        width: CURSOR_MARK.width,
+        height: CURSOR_MARK.height,
+      }),
+    );
     event.marks.forEach((mark, i) =>
       // Кілька прийомів на одній події — стовпчиком угору.
       group.append(svgEl('text', { class: 'mark', x: event.x, y: g.markBaseline - i * g.markFontSize, 'font-size': g.markFontSize }, mark)),
@@ -90,6 +111,15 @@ function barSvg(layout) {
   return svg;
 }
 
+/**
+ * Стан режиму «слухаю» для показу: курсор (подія, яку чекають, або `null` — фрагмент пройдено) і події
+ * фрагмента зі станом. Адреса події — `Bar.index` і `Event.index`, як у моделі.
+ * @typedef {{
+ *   cursor: { bar: number, event: number } | null,
+ *   events: { bar: number, event: number, status: 'hit' | 'skip' | 'optional-skip' | null, polyphonic: boolean }[],
+ * }} PracticeMarks
+ */
+
 export class TabView extends HTMLElement {
   /** @type {import('../domain/tab-schema.js').Tab | null} */
   #tab = null;
@@ -97,6 +127,10 @@ export class TabView extends HTMLElement {
   #selection = null;
   /** @type {ReadonlySet<number>} */
   #noteBars = new Set();
+  /** @type {PracticeMarks | null} */
+  #practice = null;
+  /** Такт, до якого востаннє прокручено курсор: прокрутка лише при переході в інший такт. */
+  #cursorBar = /** @type {number | null} */ (null);
 
   constructor() {
     super();
@@ -147,6 +181,12 @@ export class TabView extends HTMLElement {
     this.#mark();
   }
 
+  /** Режим «слухаю»: курсор і стан подій; `null` прибирає всі позначки. @param {PracticeMarks | null} practice */
+  set practice(practice) {
+    this.#practice = practice;
+    this.#markPractice();
+  }
+
   get #container() {
     return /** @type {HTMLElement} */ (this.shadowRoot?.querySelector('.bars'));
   }
@@ -168,6 +208,7 @@ export class TabView extends HTMLElement {
       }),
     );
     this.#mark();
+    this.#markPractice();
   }
 
   /** Виділення й позначки нотаток — лише атрибути наявних кнопок, без перемальовування SVG. */
@@ -181,6 +222,32 @@ export class TabView extends HTMLElement {
       button.classList.toggle('has-note', hasNote);
       button.setAttribute('aria-label', hasNote ? `Такт ${bar}, є нотатка` : `Такт ${bar}`);
     }
+  }
+
+  /** Курсор і стан подій — атрибути груп подій, без перемальовування SVG. Такт із курсором прокручується в поле зору. */
+  #markPractice() {
+    const container = this.#container;
+    for (const group of container.querySelectorAll('g[data-event]')) {
+      group.removeAttribute('data-cursor');
+      group.removeAttribute('data-status');
+      group.removeAttribute('data-polyphonic');
+    }
+    const practice = this.#practice;
+    if (!practice?.cursor) this.#cursorBar = null;
+    if (!practice) return;
+    const at = (/** @type {number} */ bar, /** @type {number} */ event) => container.querySelector(`button[data-bar="${bar}"] g[data-event="${event}"]`);
+    for (const e of practice.events) {
+      const group = at(e.bar, e.event);
+      if (e.status) group?.setAttribute('data-status', e.status);
+      if (e.polyphonic) group?.setAttribute('data-polyphonic', '');
+    }
+    if (!practice.cursor) return;
+    const cursor = at(practice.cursor.bar, practice.cursor.event);
+    cursor?.setAttribute('data-cursor', '');
+    // Прокручуємо лише на новий такт: інакше кожен відзвук чи зайва нота смикав би сторінку назад.
+    if (practice.cursor.bar === this.#cursorBar) return;
+    this.#cursorBar = practice.cursor.bar;
+    cursor?.closest('button')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }
 }
 
