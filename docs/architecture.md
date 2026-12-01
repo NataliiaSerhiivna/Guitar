@@ -38,7 +38,7 @@ Tab  { id, schemaVersion, sourceHash, tuning: [E2,A2,D3,G3,B3,E4], tempo?: BPM, 
 Bar  { index, events: Event[] }
 Event{ index, notes: Note[] }              // одночасні ноти = одна подія
 Note { string: 1..6, fret?: 0..24, harmonicFret?: 0..24, techniques: Technique[] }   // 1 = найтонша (E4); fret немає лише в X (mute); harmonicFret — <n> біля флажолета
-Technique = 'slide'|'hammer'|'pull'|'bend'|'harmonic'|'artificial-harmonic'|'mute'|'ghost'   // перелік закритий, джерело — src/domain/tab-schema.js
+Technique = 'slide'|'hammer'|'pull'|'bend'|'harmonic'|'artificial-harmonic'|'mute'|'parenthesized'   // перелік закритий; parenthesized — нота в дужках, грати не обов'язково (ADR-0015), джерело — src/domain/tab-schema.js
 FragmentNote { id, songId, fromBar, toBar, text }
 Recording    { id, songId, startedAt, durationMs, file, finalized: boolean }
 SessionEvent { id, songId, at, type: 'attempt-finished', bpmPercent, fromBar, toBar,
@@ -113,10 +113,10 @@ sequenceDiagram
 | Залежність | Навіщо | Статус |
 |---|---|---|
 | Vite, vite-plugin-pwa | збирання, офлайн | — |
-| pdfjs-dist | текст PDF із координатами (працює і в Node, тож парсер тестується без браузера) | Apache-2.0 |
+| pdfjs-dist 4.10.38 | текст PDF із координатами і векторна графіка (тактові риски, ADR-0014); працює і в Node, тож парсер тестується без браузера | Apache-2.0 |
 | ajv | JSON Schema; імпортується лише в адаптері `AjvTabValidator` (ADR-0012) | — |
 | idb | обгортка IndexedDB | — |
-| alphaTab | рендеринг табу; читання .gp для еталона | **перевірити ліцензію** |
+| alphaTab (`@coderline/alphatab` 1.9.0) | читання .gp для еталона M2 (devDependency, лише `tools/`); рендеринг табу — рішення M7 | MPL-2.0 (перевірено 2026-12-01) |
 | власний YIN | розпізнавання висоти звуку | запасний план: `pitchy` — **перевірити наявність і ліцензію** |
 | node:test | тести домену й сервісів | вбудовано в Node 22 |
 | Playwright | E2E, фейковий мікрофон (`--use-fake-device-for-media-stream`, `--use-file-for-fake-audio-capture`) | — |
@@ -125,6 +125,6 @@ sequenceDiagram
 Середовище: Node 22.14, npm 10.9, git 2.37, Chrome, Edge (перевірено 2026-11-30).
 
 ## Відомі ризики (перевірити першими)
-1. **Межі тактів у PDF.** Номери тактів є в тексті, але чи завжди за ними можна визначити межі, не перевірено. Лінії тактів — векторна графіка, діставати її складніше.
+1. **Межі тактів у PDF.** ~~Чи можна визначити межі за номерами тактів?~~ **Перевірено прототипом (2026-12-01):** межі беруться з векторних рисок, номери — лише для перевірки (ADR-0014, `docs/research/pdf-parser.md`). Лишається ризик PDF з інших редакторів.
 2. **«Звук, що тягнеться» і шум мікрофона.** Допуски підбираються експериментом.
 3. **Браузер.** Синхронний доступ до OPFS є лише у worker; Safari не цільовий. Сховище може бути очищене браузером, тому `navigator.storage.persist()`.

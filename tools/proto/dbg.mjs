@@ -1,0 +1,12 @@
+import { loadPdf, pageGeometry } from './geom.mjs';
+import { analyzePage } from './bars.mjs';
+const [file, p, s] = process.argv.slice(2);
+const g = await pageGeometry(await loadPdf(file), +p);
+const st = analyzePage(g)[+s - 1];
+console.log('staff x', st.x0.toFixed(1), st.x1.toFixed(1), 'rows', st.rows.map((r) => r.toFixed(1)).join(' '));
+console.log('barlines', st.barlines.map((x) => x.toFixed(1)).join(' '));
+console.log('numbers', st.numbers.map((n) => `${n.n}@${n.x.toFixed(1)},${n.y.toFixed(1)}`).join(' '));
+const top = st.rows[0], bot = st.rows[5];
+const v = g.boxes.filter((b) => b.w < 4 && b.h > 10 && b.y1 >= bot && b.y0 <= top && b.x0 > st.x0 - 3 && b.x1 < st.x1 + 3);
+v.sort((a, b) => a.x0 - b.x0).forEach((b) => console.log(' V', b.x0.toFixed(1), b.w.toFixed(2), b.y0.toFixed(1), b.y1.toFixed(1)));
+console.log('notes x', st.notes.map((n) => n.cx.toFixed(0) + ':' + n.str).join(' '));
