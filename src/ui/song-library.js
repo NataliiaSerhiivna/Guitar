@@ -1,9 +1,11 @@
 // Бібліотека (spec F1, F4): список пісень, пошук, фільтр за статусом, сортування, зміна статусу,
 // рівень («—» для вкладень). Звідси ж починається імпорт: вибір файлу → екран перевірки (<import-review>).
+// Назва пісні — кнопка, що відкриває екран пісні з табом і нотатками (<song-view>, M7).
 // Сервіси передає точка збирання через властивість `services` (UI викликає лише app, ADR-0010).
 import { h } from './dom.js';
 import { STATUS_LABELS } from './labels.js';
 import './import-review.js';
+import './song-view.js';
 
 const SORT_LABELS = { title: 'за назвою', level: 'за рівнем', added: 'нові першими' };
 
@@ -101,10 +103,12 @@ export class SongLibrary extends HTMLElement {
           // І після збою: список знову показує те, що справді збережено.
           await this.refresh();
         });
+        const open = h('button', { type: 'button', className: 'link' }, song.title);
+        open.addEventListener('click', () => this.openSong(song.id));
         return h(
           'tr',
           { 'data-song-id': song.id },
-          h('td', {}, song.title),
+          h('td', {}, open),
           h('td', {}, song.artist),
           h('td', { className: 'level' }, song.level === undefined ? '—' : String(song.level)),
           h('td', {}, status),
@@ -112,6 +116,15 @@ export class SongLibrary extends HTMLElement {
       }),
     );
     if (!songs.length) body.append(h('tr', {}, h('td', { colSpan: 4 }, 'Нічого не знайдено')));
+  }
+
+  /** Екран пісні замість бібліотеки; «До бібліотеки» повертає список з тим самим пошуком. @param {string} songId */
+  openSong(songId) {
+    const view = /** @type {import('./song-view.js').SongView} */ (document.createElement('song-view'));
+    view.services = this.services;
+    view.songId = songId;
+    view.addEventListener('back', () => this.showLibrary());
+    this.replaceChildren(view);
   }
 
   /** @param {File} file */

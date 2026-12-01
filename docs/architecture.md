@@ -7,11 +7,11 @@
 
 ```mermaid
 flowchart TB
-  UI["UI — src/ui<br/>Бібліотека · Імпорт/перевірка · Практика · Тюнер · Журнал"]
+  UI["UI — src/ui<br/>Бібліотека · Імпорт/перевірка · Перегляд табу (власний SVG, ADR-0023) · Практика · Тюнер · Журнал"]
   APP["Сервіси застосунку — src/app<br/>ImportTab · ManageSongs · ManageSettings · Tuner · Practice · Record · Progress"]
   DOM["Домен — src/domain (чисті функції)<br/>модель табу + JSON Schema (дані) · інваріанти табу · складність · порівняння нот · підсумок · висота ноти табу + нота↔частота + YIN + тюнер + налаштування"]
-  PORTS["Порти — src/ports<br/>TabSource · TabValidator · SongRepo · TabRepo · NoteRepo · SessionLog<br/>RecordingStore · PitchStream · Recorder · Clock · Hasher · IdGenerator · TabRenderer"]
-  AD["Адаптери — src/adapters<br/>PdfTabParser(pdf.js) · AsciiTabParser (не в MVP, M3 пропущено) · AjvTabValidator(ajv) · WebCrypto · IndexedDB · OPFS<br/>WebAudio+AudioWorklet(YIN) · MediaRecorder · AudioContext-метроном · рендерер"]
+  PORTS["Порти — src/ports<br/>TabSource · TabValidator · SongRepo · TabRepo · NoteRepo · SessionLog<br/>RecordingStore · PitchStream · Recorder · Clock · Hasher · IdGenerator"]
+  AD["Адаптери — src/adapters<br/>PdfTabParser(pdf.js) · AsciiTabParser (не в MVP, M3 пропущено) · AjvTabValidator(ajv) · WebCrypto · IndexedDB · OPFS<br/>WebAudio+AudioWorklet(YIN) · MediaRecorder · AudioContext-метроном"]
   UI --> APP
   APP --> DOM
   APP --> PORTS
@@ -127,7 +127,7 @@ Worklet (`src/adapters/audio/pitch-worklet.js`) завантажується ч�
 | pdfjs-dist 4.10.38 | текст PDF із координатами і векторна графіка (тактові риски, ADR-0014); працює і в Node, тож парсер тестується без браузера | Apache-2.0 |
 | ajv | JSON Schema; імпортується лише в адаптері `AjvTabValidator` (ADR-0012) | — |
 | idb 8 | обгортка IndexedDB; імпортується лише в `src/adapters/indexeddb/` | ISC (перевірено 2026-12-01) |
-| alphaTab (`@coderline/alphatab` 1.9.0) | читання .gp для еталона M2 (devDependency, лише `tools/`); рендеринг табу — рішення M7 | MPL-2.0 (перевірено 2026-12-01) |
+| alphaTab (`@coderline/alphatab` 1.9.0) | читання .gp для еталона M2 і спайк рендерингу M7 (devDependency, лише `tools/`); таб у застосунку малює власний SVG (ADR-0023, research/tab-rendering.md) | MPL-2.0 (перевірено 2026-12-01) |
 | власний YIN | розпізнавання висоти звуку (`src/domain/yin.js`, ADR-0021): синусоїди ±2 центи, справжня гітара — research/pitch.md | `pitchy` не знадобився |
 | node:test | тести домену й сервісів | вбудовано в Node 22 |
 | Playwright | E2E, фейковий мікрофон (`--use-fake-device-for-media-stream`, `--use-file-for-fake-audio-capture`) | — |

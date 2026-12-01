@@ -16,6 +16,7 @@ PDF і .gp у репозиторій не потрапляють (примітк
 | `dump.mjs`, `dbg.mjs`, `gp-dump.mjs` | налагодження: сирий текст сторінки, риски одного стану, такти .gp |
 | `bars-diag.mjs`, `events-diag.mjs` | діагностика метрик 1–2 (розділ 3 дослідження) |
 | `marks.mjs` | де стоять позначки прийомів відносно стану (підготовка до повного парсера) |
+| `render-spike/` | M7: такт табу через alphaTab і власний SVG, заміри (`run.mjs`, research/tab-rendering.md, ADR-0023) |
 
 Повний парсер — `src/adapters/pdf-tab-parser.js`; його інструменти — `tools/parse-pdf.mjs` і `tools/compare-gp.mjs`.
 

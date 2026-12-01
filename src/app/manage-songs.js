@@ -1,8 +1,10 @@
-// Сервіс ManageSongs: бібліотека пісень (spec F1, F4). Єдиний записувач сховища `songs` (ADR-0003, ADR-0018):
-// ImportTab додає пісню через цей сервіс, а не через SongWriter (ADR-0019).
+// Сервіс ManageSongs: бібліотека пісень (spec F1, F4), перегляд пісні з табом і нотатки до фрагментів (F3, F5).
+// Єдиний записувач сховищ `songs` і `notes` (ADR-0003, ADR-0018): ImportTab додає пісню через цей сервіс,
+// а не через SongWriter (ADR-0019). Таби лише читає (записувач — ImportTab).
 // Пошук, фільтр і сортування — чиста функція `selectSongs`: пісень одиниці сотень (storage.js, SongReader.list).
 
 /** @typedef {import('../domain/records.js').Song} Song */
+/** @typedef {import('../domain/records.js').FragmentNote} FragmentNote */
 /** @typedef {Song['status']} SongStatus */
 
 /**
@@ -90,6 +92,60 @@ export function selectSongs(songs, { query = '', status = 'all', sort = 'title' 
     .sort(compare);
 }
 
+/** Найдовший текст нотатки. */
+export const MAX_NOTE_LENGTH = 2000;
+
+/** @typedef {{ field: 'fromBar' | 'toBar' | 'text', message: string }} NoteFieldError */
+
+/**
+ * Правила нотатки як таблиця: поле → перевірка з номерами тактів табу (правило 5 CLAUDE.md).
+ * Порядок `fromBar ≤ toBar` перевіряє `noteFieldErrors` окремо: це правило двох полів.
+ * @type {Record<NoteFieldError['field'], (value: unknown, bars: ReadonlySet<number>) => string | null>}
+ */
+const NOTE_RULES = {
+  fromBar: (v, bars) => (Number.isInteger(v) && bars.has(Number(v)) ? null : `Такту ${String(v)} немає в табі`),
+  toBar: (v, bars) => (Number.isInteger(v) && bars.has(Number(v)) ? null : `Такту ${String(v)} немає в табі`),
+  text: (v) =>
+    typeof v !== 'string' || v.trim() === ''
+      ? 'Текст нотатки не може бути порожнім'
+      : v.trim().length > MAX_NOTE_LENGTH
+        ? `Нотатка довша за ${MAX_NOTE_LENGTH} символів`
+        : null,
+};
+
+/**
+ * Помилки нотатки, усі разом. `bars` — номери тактів табу пісні (`Bar.index`).
+ * @param {{ fromBar: unknown, toBar: unknown, text: unknown }} fields
+ * @param {ReadonlySet<number>} bars
+ * @returns {NoteFieldError[]}
+ */
+export function noteFieldErrors(fields, bars) {
+  /** @type {NoteFieldError[]} */
+  const errors = /** @type {NoteFieldError['field'][]} */ (Object.keys(NOTE_RULES)).flatMap((field) => {
+    const message = NOTE_RULES[field](fields[field], bars);
+    return message === null ? [] : [{ field, message }];
+  });
+  if (Number.isInteger(fields.fromBar) && Number.isInteger(fields.toBar) && Number(fields.fromBar) > Number(fields.toBar)) {
+    errors.push({ field: 'toBar', message: 'Останній такт не може бути раніше за перший' });
+  }
+  return errors;
+}
+
+/** Нотатки за порядком у табі: за першим тактом, потім за останнім, потім за `id`. @param {FragmentNote} a @param {FragmentNote} b */
+const byBars = (a, b) => a.fromBar - b.fromBar || a.toBar - b.toBar || a.id.localeCompare(b.id);
+
+/**
+ * Помилка неправильних полів нотатки; `errors` — усі разом.
+ */
+export class NoteFieldsError extends Error {
+  /** @param {NoteFieldError[]} errors */
+  constructor(errors) {
+    super(errors.map((e) => e.message).join('; '));
+    this.name = 'NoteFieldsError';
+    this.errors = errors;
+  }
+}
+
 /**
  * Помилка неправильних полів пісні; `errors` — усі разом.
  */
@@ -105,15 +161,58 @@ export class SongFieldsError extends Error {
 /**
  * @param {{
  *   songs: import('../ports/storage.js').Store<import('../ports/storage.js').SongReader, import('../ports/storage.js').SongWriter>,
+ *   notes: import('../ports/storage.js').Store<import('../ports/storage.js').NoteReader, import('../ports/storage.js').NoteWriter>,
+ *   tabs: import('../ports/storage.js').TabReader,
  *   clock: import('../ports/system.js').Clock,
  *   ids: import('../ports/system.js').IdGenerator,
  * }} deps
  */
-export function createManageSongs({ songs, clock, ids }) {
+export function createManageSongs({ songs, notes, tabs, clock, ids }) {
   /** @param {Partial<Record<FieldError['field'], unknown>>} fields */
   const assertFields = (fields) => {
     const errors = songFieldErrors(fields);
     if (errors.length) throw new SongFieldsError(errors);
+  };
+
+  /**
+   * Черга всіх записів сервісу (CLAUDE.md, правило 11). `update` і `updateNote` читають → змінюють → пишуть
+   * з `await` посередині: без черги дві одночасні зміни однієї пісні (статус і назва) прочитали б ту саму
+   * стару копію, і друга затерла б першу. Одна черга на сервіс, а не на запис: записів мало, а так
+   * у черзі й `addNote`, що читає таб пісні. Помилка одного запису не зупиняє чергу.
+   * @type {Promise<unknown>}
+   */
+  let queue = Promise.resolve();
+  /**
+   * @template T
+   * @param {() => Promise<T>} work
+   * @returns {Promise<T>}
+   */
+  function serialized(work) {
+    const run = queue.then(work);
+    queue = run.catch(() => {});
+    return run;
+  }
+
+  /**
+   * Номери тактів табу пісні. Пісні немає — `RangeError`; вкладення без табу — нотаток до нього немає.
+   * @param {string} songId
+   * @returns {Promise<Set<number>>}
+   */
+  async function barsOf(songId) {
+    const song = await songs.reader.get(songId);
+    if (!song) throw new RangeError(`Пісні ${songId} немає`);
+    const tab = song.tabId === undefined ? undefined : await tabs.get(song.tabId);
+    if (!tab) throw new NoteFieldsError([{ field: 'fromBar', message: 'У пісні немає табу: нотатку прив\'язати нікуди' }]);
+    return new Set(tab.bars.map((b) => b.index));
+  }
+
+  /**
+   * @param {{ fromBar: unknown, toBar: unknown, text: unknown }} fields
+   * @param {Set<number>} bars
+   */
+  const assertNote = (fields, bars) => {
+    const errors = noteFieldErrors(fields, bars);
+    if (errors.length) throw new NoteFieldsError(errors);
   };
 
   return {
@@ -124,12 +223,14 @@ export function createManageSongs({ songs, clock, ids }) {
      */
     async add({ title, artist, status, level, tabId, sourceFileId }) {
       assertFields({ title, artist, status, level });
-      /** @type {Song} */
-      const song = { id: ids.newId(), title: title.trim(), artist: artist.trim(), status, sourceFileId, createdAt: clock.now() };
-      if (level !== undefined) song.level = level;
-      if (tabId !== undefined) song.tabId = tabId;
-      await songs.writer.put(song);
-      return song;
+      return serialized(async () => {
+        /** @type {Song} */
+        const song = { id: ids.newId(), title: title.trim(), artist: artist.trim(), status, sourceFileId, createdAt: clock.now() };
+        if (level !== undefined) song.level = level;
+        if (tabId !== undefined) song.tabId = tabId;
+        await songs.writer.put(song);
+        return song;
+      });
     },
 
     /**
@@ -140,17 +241,19 @@ export function createManageSongs({ songs, clock, ids }) {
      */
     async update(id, patch) {
       assertFields(patch);
-      const song = await songs.reader.get(id);
-      if (!song) throw new RangeError(`Пісні ${id} немає`);
-      if (patch.title !== undefined) song.title = patch.title.trim();
-      if (patch.artist !== undefined) song.artist = patch.artist.trim();
-      if (patch.status !== undefined) song.status = patch.status;
-      if ('level' in patch) {
-        if (patch.level === undefined) delete song.level;
-        else song.level = patch.level;
-      }
-      await songs.writer.put(song);
-      return song;
+      return serialized(async () => {
+        const song = await songs.reader.get(id);
+        if (!song) throw new RangeError(`Пісні ${id} немає`);
+        if (patch.title !== undefined) song.title = patch.title.trim();
+        if (patch.artist !== undefined) song.artist = patch.artist.trim();
+        if (patch.status !== undefined) song.status = patch.status;
+        if ('level' in patch) {
+          if (patch.level === undefined) delete song.level;
+          else song.level = patch.level;
+        }
+        await songs.writer.put(song);
+        return song;
+      });
     },
 
     /** @param {string} id */
@@ -166,6 +269,66 @@ export function createManageSongs({ songs, clock, ids }) {
 
     /** @param {SongQuery} [query] */
     list: async (query) => selectSongs(await songs.reader.list(), query),
+
+    /**
+     * Усе для екрана пісні (F3, F5): пісня, таб (у вкладення — немає) і нотатки за порядком тактів.
+     * Пісні немає — `RangeError`.
+     * @param {string} id
+     * @returns {Promise<{ song: Song, tab: import('../domain/tab-schema.js').Tab | undefined, notes: FragmentNote[] }>}
+     */
+    async openSong(id) {
+      const song = await songs.reader.get(id);
+      if (!song) throw new RangeError(`Пісні ${id} немає`);
+      const [tab, list] = await Promise.all([song.tabId === undefined ? undefined : tabs.get(song.tabId), notes.reader.listBySong(id)]);
+      return { song, tab, notes: list.sort(byBars) };
+    },
+
+    /**
+     * Нотатки пісні за порядком тактів.
+     * @param {string} songId
+     */
+    listNotes: async (songId) => (await notes.reader.listBySong(songId)).sort(byBars),
+
+    /**
+     * Нова нотатка до діапазону тактів. Такти мають бути в табі пісні; помилки полів — `NoteFieldsError`, усі разом.
+     * @param {{ songId: string, fromBar: number, toBar: number, text: string }} fields
+     * @returns {Promise<FragmentNote>}
+     */
+    async addNote({ songId, fromBar, toBar, text }) {
+      return serialized(async () => {
+        assertNote({ fromBar, toBar, text }, await barsOf(songId));
+        /** @type {FragmentNote} */
+        const note = { id: ids.newId(), songId, fromBar, toBar, text: text.trim() };
+        await notes.writer.put(note);
+        return note;
+      });
+    },
+
+    /**
+     * Змінює такти й/або текст нотатки, решта лишається. Нотатки немає — `RangeError`.
+     * @param {string} id
+     * @param {Partial<Pick<FragmentNote, 'fromBar' | 'toBar' | 'text'>>} patch
+     * @returns {Promise<FragmentNote>}
+     */
+    async updateNote(id, patch) {
+      return serialized(async () => {
+        const note = await notes.reader.get(id);
+        if (!note) throw new RangeError(`Нотатки ${id} немає`);
+        const next = { ...note, ...patch };
+        assertNote(next, await barsOf(note.songId));
+        next.text = next.text.trim();
+        await notes.writer.put(next);
+        return next;
+      });
+    },
+
+    /**
+     * Видаляє нотатку. Неіснуючої — нічого не робить (як `NoteWriter.delete`).
+     * @param {string} id
+     */
+    async deleteNote(id) {
+      return serialized(() => notes.writer.delete(id));
+    },
   };
 }
 

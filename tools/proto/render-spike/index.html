@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="uk">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Спайк M7: alphaTab проти SVG</title>
+    <link rel="stylesheet" href="/src/ui/styles/tokens.css" />
+    <style>
+      body { background: var(--color-bg); color: var(--color-text); font-family: var(--font-sans); padding: var(--space-5); }
+      section { background: var(--color-surface); border-radius: var(--radius-lg); padding: var(--space-4); margin-bottom: var(--space-5); }
+      .host { position: relative; }
+      pre { font-family: var(--font-mono); font-size: var(--font-size-sm); white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <h1>Такт 1 The Last of Us: alphaTab проти власного SVG</h1>
+    <section><h2>Власний SVG</h2><div id="svg" class="host"></div></section>
+    <section><h2>alphaTab 1.9.0 (StaveProfile.Tab, ритм приховано)</h2><div id="at" class="host"></div></section>
+    <section><h2>Заміри</h2><pre id="out"></pre></section>
+    <script type="module" src="./spike.js"></script>
+  </body>
+</html>

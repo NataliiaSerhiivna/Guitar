@@ -189,7 +189,8 @@ button:disabled {
 
 /* ---------- Поля ---------- */
 input:not([type='file']),
-select {
+select,
+textarea {
   min-block-size: var(--control-height);
   padding: 0 var(--space-3);
   border: var(--border-width) solid var(--color-border-control);
@@ -201,12 +202,14 @@ select {
 }
 
 input:not([type='file']):hover,
-select:hover {
+select:hover,
+textarea:hover {
   border-color: var(--color-text-muted);
 }
 
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+textarea:focus-visible {
   border-color: var(--color-focus);
 }
 
@@ -517,4 +520,78 @@ tuner-view .toolbar {
 
 .tuner-strings li[aria-current='true'] .muted {
   color: var(--color-accent-text);
+}
+
+/* ---------- Екран пісні: таб і нотатки (M7, ADR-0023) ---------- */
+song-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* Назва пісні в таблиці — кнопка, що відкриває пісню, але виглядає як текст-посилання. */
+button.link {
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent-strong);
+  font-weight: var(--font-weight-medium);
+  text-align: start;
+}
+
+button.link:hover:not(:disabled) {
+  background: none;
+  text-decoration: underline;
+}
+
+.tab-card {
+  overflow-x: auto;
+}
+
+textarea {
+  inline-size: 100%;
+  min-block-size: var(--note-text-min-height);
+  padding: var(--space-2) var(--space-3);
+  line-height: var(--line-height);
+  resize: vertical;
+}
+
+.notes-card,
+.note-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.selection-info {
+  color: var(--color-text-muted);
+}
+
+/* Атрибут hidden програє `display` кнопок вище, тож прибираємо явно. */
+.note-form button[hidden] {
+  display: none;
+}
+
+.notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-block-start: var(--border-width) solid var(--color-border);
+}
+
+.note-text {
+  flex: 1 1 var(--field-min-width);
+  white-space: pre-wrap;
 }

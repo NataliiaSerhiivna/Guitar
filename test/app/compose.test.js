@@ -1,8 +1,7 @@
-// Тест під'єднання (ADR-0018, plan.md «Знахідки» M5): кожного записувача отримує щонайбільше один сервіс,
-// і лише власник із таблиці «Сховища» в docs/architecture.md. Таблицю тест читає з документа,
-// тож якщо документ і код розійдуться, тест упаде.
+// Тест під'єднання (ADR-0018, plan.md «Знахідки» M5, M6): кожного записувача отримує рівно один сервіс —
+// власник із таблиці «Сховища» в docs/architecture.md. Таблицю тест читає з документа,
+// тож якщо документ і код розійдуться, тест упаде. Ловиться і чужий записувач, і забутий (власник без нього).
 // Записувачі сховищ, чиїх сервісів ще немає (журнал, записи), не має отримати ніхто.
-// Записувача, якого власник поки не використовує (нотатки — M7), можна ще не передавати.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -82,7 +81,7 @@ test('таблиця «Сховища» прочитана: є власники 
 });
 
 for (const { where, owner } of OWNERS) {
-  test(`${where}: записувача отримує лише ${owner} (або ніхто, поки сервісу немає)`, (t) => {
+  test(`${where}: записувача отримує рівно ${owner} (або ніхто, поки сервісу немає)`, (t) => {
     const { env, deps } = spyCompose();
     if (where.includes('з\'явиться')) return t.skip('сховища ще немає');
     const writer = writerAt(env, where);
@@ -90,9 +89,9 @@ for (const { where, owner } of OWNERS) {
     const holders = Object.entries(deps)
       .filter(([, d]) => reachable(d).has(writer))
       .map(([name]) => name);
-    // Щонайбільше власник: записувача нотаток ManageSongs отримає в M7, коли з'являться нотатки.
-    const allowed = Object.hasOwn(FACTORIES, owner) ? [owner] : [];
-    assert.ok(holders.every((h) => allowed.includes(h)), `записувача ${where} отримали: ${holders}; дозволено: ${allowed}`);
+    // Рівно власник, якщо його сервіс уже є; інакше — ніхто.
+    const expected = Object.hasOwn(FACTORIES, owner) ? [owner] : [];
+    assert.deepEqual(holders, expected, `записувача ${where} отримали: ${holders}; має бути: ${expected}`);
   });
 }
 
@@ -109,4 +108,12 @@ test('settings: записувача отримує саме ManageSettings, т�
   assert.ok(reachable(deps.ManageSettings).has(env.records.settings.writer));
   assert.ok(!reachable(deps.Tuner).has(env.records.settings.writer));
   assert.ok(reachable(deps.Tuner).has(env.records.settings.reader));
+});
+
+test('ManageSongs: записувачі пісень і нотаток, таби — лише читач (M7)', () => {
+  const { env, deps } = spyCompose();
+  const reach = reachable(deps.ManageSongs);
+  assert.ok(reach.has(env.records.songs.writer) && reach.has(env.records.notes.writer));
+  assert.ok(reach.has(env.records.tabs.reader));
+  assert.ok(!reach.has(env.records.tabs.writer));
 });

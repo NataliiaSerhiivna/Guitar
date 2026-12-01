@@ -36,7 +36,8 @@ export const FACTORIES = Object.freeze({
  */
 export function compose(env, factories = FACTORIES) {
   const { records, files } = env;
-  const manageSongs = factories.ManageSongs({ songs: records.songs, clock: env.clock, ids: env.ids });
+  // ManageSongs — власник пісень і нотаток; таби лише читає (записувач — ImportTab).
+  const manageSongs = factories.ManageSongs({ songs: records.songs, notes: records.notes, tabs: records.tabs.reader, clock: env.clock, ids: env.ids });
   const importTab = factories.ImportTab({
     sources: env.tabSources,
     validator: env.validator,

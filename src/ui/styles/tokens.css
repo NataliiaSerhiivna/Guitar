@@ -90,6 +90,8 @@
   --field-min-width: 220px;
   --shell-min-height: 100vh;
   --visually-hidden-size: 1px; /* приховане, але фокусоване поле */
+  --tab-bar-height: 132px; /* висота такту в <tab-view>: 6 струн, цифри ~13px (ADR-0023) */
+  --note-text-min-height: 72px; /* поле тексту нотатки: три рядки */
 
   /* Рух. */
   --transition-fast: 120ms ease;
