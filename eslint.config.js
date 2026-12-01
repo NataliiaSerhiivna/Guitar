@@ -15,6 +15,13 @@ export default [
   {
     files: PURE_LAYERS,
     languageOptions: { globals: {} },
+    rules: {
+      // globalThis — вбудований об'єкт ES, тож no-undef пропускає globalThis.window / globalThis.process.
+      'no-restricted-globals': [
+        'error',
+        { name: 'globalThis', message: 'domain/ports/app не звертаються до середовища; потрібне — через порт.' },
+      ],
+    },
   },
   {
     files: BROWSER_CODE,

@@ -35,7 +35,6 @@ test('dependency-cruiser ловить кожне навмисне порушен
     'domain-imports-nothing: src/domain/uses-app.js',
     'domain-imports-nothing: src/domain/uses-node.js',
     'domain-imports-nothing: src/domain/uses-npm.js',
-    'no-circular: src/domain/cycle-a.js', // цикл a↔b звітується один раз
     'nobody-imports-main: src/ui/imports-main.js',
     'not-to-unresolvable: src/ui/unresolvable.js',
     'ports-only-domain: src/ports/repo.js',
@@ -43,7 +42,16 @@ test('dependency-cruiser ловить кожне навмисне порушен
     'ui-only-app: src/ui/imports-main.js',
     'ui-only-app: src/ui/unresolvable.js',
   ].sort();
-  assert.deepEqual(await violations('layers-bad'), expected);
+  const actual = await violations('layers-bad');
+  const isCycle = (/** @type {string} */ v) => v.startsWith('no-circular: ');
+
+  // З якого члена циклу a↔b dependency-cruiser звітує (і скільки разів), залежить від порядку обходу.
+  // Важливо лише, що цикл спіймано, і звіт указує на один із його файлів.
+  const cycles = actual.filter(isCycle);
+  assert.ok(cycles.length > 0, 'цикл cycle-a ↔ cycle-b не спіймано');
+  for (const v of cycles) assert.match(v, /^no-circular: src\/domain\/cycle-[ab]\.js$/);
+
+  assert.deepEqual(actual.filter((v) => !isCycle(v)), expected);
 });
 
 test('дозволені за architecture.md імпорти не дають порушень', async () => {
@@ -67,6 +75,10 @@ for (const layer of ['domain', 'ports', 'app']) {
     for (const api of ['window.innerWidth', 'document.title', 'navigator.mediaDevices', 'process.env']) {
       const rules = await lint(`src/${layer}/probe.js`, `export const x = () => ${api};\n`);
       assert.deepEqual(rules, ['no-undef'], `${api} у src/${layer}`);
+    }
+    for (const api of ['globalThis.window', 'globalThis.process.env', 'globalThis.navigator.mediaDevices']) {
+      const rules = await lint(`src/${layer}/probe.js`, `export const x = () => ${api};\n`);
+      assert.deepEqual(rules, ['no-restricted-globals'], `${api} у src/${layer}`);
     }
   });
 }

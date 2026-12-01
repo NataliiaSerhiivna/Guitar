@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
-const PORT = 5173;
+// Не 5173 (типовий порт Vite), щоб не влучити в dev-сервер іншого проєкту.
+const PORT = 5199;
 
 export default defineConfig({
   testDir: 'e2e',
@@ -9,6 +10,6 @@ export default defineConfig({
   webServer: {
     command: `npm run dev -- --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}`,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false,
   },
 });
