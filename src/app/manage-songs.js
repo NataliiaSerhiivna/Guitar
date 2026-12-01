@@ -82,8 +82,8 @@ export const SONG_SORTS = Object.freeze({
  */
 export function selectSongs(songs, { query = '', status = 'all', sort = 'title' } = {}) {
   const needle = fold(query.trim());
+  if (!Object.hasOwn(SONG_SORTS, sort)) throw new RangeError(`Невідоме сортування: ${sort}`);
   const compare = SONG_SORTS[sort];
-  if (!compare) throw new RangeError(`Невідоме сортування: ${sort}`);
   return songs
     .filter((s) => status === 'all' || s.status === status)
     .filter((s) => needle === '' || fold(s.title).includes(needle) || fold(s.artist).includes(needle))

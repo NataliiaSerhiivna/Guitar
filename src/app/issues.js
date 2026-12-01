@@ -18,7 +18,9 @@ export const EXAMPLES_PER_GROUP = 3;
  */
 const errorKey = (error) => {
   const path = error.path.replace(/\/\d+(?=\/|$)/g, '/*');
-  return { key: `${path}|${error.message.replace(/\d+/g, '#')}`, label: `${path || '/'}: ${error.message.replace(/\d+/g, '#')}` };
+  // Числа знеособлюються лише в ключі; підпис — повідомлення першої помилки групи як є,
+  // щоб межі («<= 24») і формати не перетворювалися на «#».
+  return { key: `${path}|${error.message.replace(/\d+/g, '#')}`, label: `${path || '/'}: ${error.message}` };
 };
 
 /**

@@ -78,6 +78,29 @@ export function createImportTab({ sources, validator, tabs, files, hasher, manag
    */
   const withAnswers = (raw, timeSignature) => (timeSignature ? { ...raw, timeSignature } : { ...raw });
 
+  /**
+   * Черга `confirm` за `sourceFileId`. Між «чи є вже пісня» і «додати пісню» стоять `await`, тож два
+   * одночасні `confirm` того самого файлу (подвійний клік) інакше обидва побачили б «немає» і додали
+   * дві пісні — lost update всередині одного записувача (ai-log M5). Другий виклик чекає першого
+   * і отримує `already-imported`.
+   * @type {Map<string, Promise<unknown>>}
+   */
+  const queues = new Map();
+  /**
+   * @template T
+   * @param {string} key
+   * @param {() => Promise<T>} work
+   * @returns {Promise<T>}
+   */
+  function serialized(key, work) {
+    const previous = queues.get(key) ?? Promise.resolve();
+    const result = previous.catch(() => {}).then(work);
+    const settled = result.catch(() => {});
+    queues.set(key, settled);
+    settled.then(() => queues.get(key) === settled && queues.delete(key));
+    return result;
+  }
+
   return {
     /** Розширення, які вміє імпорт (для `accept` у полі вибору файлу). */
     extensions: Object.keys(sources),
@@ -135,32 +158,41 @@ export function createImportTab({ sources, validator, tabs, files, hasher, manag
      * @param {ImportAnswers} answers
      * @returns {Promise<ImportResult>}
      */
-    async confirm(draft, answers) {
-      const fieldErrors = songFieldErrors({ title: answers.title, artist: answers.artist, status: answers.status });
-      if (fieldErrors.length) return { ok: false, reason: 'invalid-fields', errors: fieldErrors };
-
-      // Перевіряємо ще раз, а не довіряємо чернетці: між prepare і confirm файл міг бути імпортований.
-      const existing = await manageSongs.findBySourceFile(draft.sourceFileId);
-      if (existing && !answers.replace) return { ok: false, reason: 'already-imported' };
-
-      /** @type {Tab | undefined} */
-      let tab;
-      if (draft.kind === 'tab') {
-        const checked = validator.validate(withAnswers(/** @type {Record<string, unknown>} */ (draft.raw), answers.timeSignature));
-        if (!checked.ok) return { ok: false, reason: 'invalid-tab', errors: groupErrors(checked.errors) };
-        tab = checked.tab;
-      }
-      const level = tab ? computeDifficulty(tab).level : undefined;
-
-      await files.writer.write(draft.sourceFileId, draft.bytes);
-      if (tab) await tabs.writer.put(tab);
-      const fields = { title: answers.title, artist: answers.artist, status: answers.status, level };
-      const song = existing
-        ? await manageSongs.update(existing.id, fields)
-        : await manageSongs.add({ ...fields, tabId: tab?.id, sourceFileId: draft.sourceFileId });
-      return { ok: true, song, replaced: Boolean(existing) };
+    confirm(draft, answers) {
+      return serialized(draft.sourceFileId, () => confirmNow(draft, answers));
     },
   };
+
+  /**
+   * @param {ImportDraft} draft
+   * @param {ImportAnswers} answers
+   * @returns {Promise<ImportResult>}
+   */
+  async function confirmNow(draft, answers) {
+    const fieldErrors = songFieldErrors({ title: answers.title, artist: answers.artist, status: answers.status });
+    if (fieldErrors.length) return { ok: false, reason: 'invalid-fields', errors: fieldErrors };
+
+    // Перевіряємо ще раз, а не довіряємо чернетці: між prepare і confirm файл міг бути імпортований.
+    const existing = await manageSongs.findBySourceFile(draft.sourceFileId);
+    if (existing && !answers.replace) return { ok: false, reason: 'already-imported' };
+
+    /** @type {Tab | undefined} */
+    let tab;
+    if (draft.kind === 'tab') {
+      const checked = validator.validate(withAnswers(/** @type {Record<string, unknown>} */ (draft.raw), answers.timeSignature));
+      if (!checked.ok) return { ok: false, reason: 'invalid-tab', errors: groupErrors(checked.errors) };
+      tab = checked.tab;
+    }
+    const level = tab ? computeDifficulty(tab).level : undefined;
+
+    await files.writer.write(draft.sourceFileId, draft.bytes);
+    if (tab) await tabs.writer.put(tab);
+    const fields = { title: answers.title, artist: answers.artist, status: answers.status, level };
+    const song = existing
+      ? await manageSongs.update(existing.id, fields)
+      : await manageSongs.add({ ...fields, tabId: tab?.id, sourceFileId: draft.sourceFileId });
+    return { ok: true, song, replaced: Boolean(existing) };
+  }
 }
 
 /** @typedef {ReturnType<typeof createImportTab>} ImportTab */

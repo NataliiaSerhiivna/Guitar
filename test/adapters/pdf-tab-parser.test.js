@@ -111,3 +111,12 @@ test('пошкоджений PDF від pdfjs (за name) — unreadable', async
   const broken = createPdfTabParser({ read: async () => Promise.reject(error) });
   assert.equal((await broken.parse(new Uint8Array([1]))).kind, 'unreadable');
 });
+
+test('пошкоджений справжній PDF (обрізаний, зіпсований посередині) — unreadable, а не виняток', { skip: NO_PDF }, async () => {
+  const full = bytesOf('Мовчати.pdf');
+  const zeroed = full.slice();
+  zeroed.fill(0, full.length >> 2, (full.length >> 2) * 3);
+  for (const bytes of [full.slice(0, full.length >> 1), full.slice(0, full.length >> 2), zeroed]) {
+    assert.equal((await parser.parse(bytes)).kind, 'unreadable');
+  }
+});

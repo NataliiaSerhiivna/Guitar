@@ -107,6 +107,7 @@ test('selectSongs: за назвою (колація uk: кирилиця пер
 
 test('selectSongs: невідоме сортування — RangeError', () => {
   assert.throws(() => selectSongs(LIBRARY, { sort: /** @type {any} */ ('random') }), RangeError);
+  assert.throws(() => selectSongs(LIBRARY, { sort: /** @type {any} */ ('constructor') }), RangeError);
 });
 
 test('статуси в порядку завантажено → вчу зараз → вивчено; «imported» приймається', async () => {

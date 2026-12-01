@@ -11,6 +11,7 @@ const PDF_DIR = fileURLToPath(new URL('../test/fixtures/private/pdf/', import.me
 const MOVCHATY = `${PDF_DIR}Мовчати.pdf`;
 const RUSHNYK = `${PDF_DIR}Пісня про рушник (Yuriy Palamarchuk).pdf`;
 const NO_PDF = !existsSync(MOVCHATY);
+const NO_RUSHNYK = !existsSync(RUSHNYK);
 
 /** @param {import('@playwright/test').Page} page */
 const fileInput = (page) => page.getByLabel('Імпортувати таб');
@@ -26,6 +27,13 @@ test('битий PDF — «не вдалося прочитати», нічог�
   await fileInput(page).setInputFiles({ name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('це не PDF') });
   await expect(page.getByRole('alert')).toContainText('PDF не вдалося прочитати');
   await expect(rows(page)).toHaveCount(0);
+});
+
+test('після помилки той самий файл можна обрати ще раз: поле вибору скинуто', async ({ page }) => {
+  const broken = { name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('це не PDF') };
+  await fileInput(page).setInputFiles(broken);
+  await expect(page.getByRole('alert')).toContainText('PDF не вдалося прочитати');
+  await expect(fileInput(page)).toHaveValue('');
 });
 
 test('непідтримуваний файл — повідомлення з переліком форматів', async ({ page }) => {
@@ -56,6 +64,14 @@ test.describe('приватні PDF', () => {
     await expect(rows(page).first()).toContainText('Skofka');
   });
 
+  test('подвійний клік «Зберегти» — одна пісня', async ({ page }) => {
+    await fileInput(page).setInputFiles(MOVCHATY);
+    await page.getByRole('button', { name: 'Зберегти' }).dblclick();
+    await expect(rows(page)).toHaveCount(1);
+    await page.reload();
+    await expect(rows(page)).toHaveCount(1);
+  });
+
   test('повторний імпорт того самого файлу питає «Замінити таб?» і зберігає виправлення', async ({ page }) => {
     await fileInput(page).setInputFiles(MOVCHATY);
     await page.getByLabel('Назва').fill('Мовчати (виправлено)');
@@ -74,6 +90,7 @@ test.describe('приватні PDF', () => {
   });
 
   test('PDF без табу — вкладення з рівнем «—», у сортуванні за рівнем — у кінці; пошук і фільтр', async ({ page }) => {
+    test.skip(NO_RUSHNYK, 'немає PDF «Пісня про рушник» у test/fixtures/private/pdf/');
     await fileInput(page).setInputFiles(RUSHNYK);
     await expect(page.getByText(/вкладення/)).toBeVisible();
     await page.getByLabel('Назва').fill('Пісня про рушник');

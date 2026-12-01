@@ -236,3 +236,27 @@ test('новий імпорт — статус «завантажено» за �
   assert.ok(result.ok);
   assert.equal(result.song.status, 'imported');
 });
+
+test('два одночасні confirm того самого файлу (подвійний клік) — одна пісня, другий отримує already-imported', async () => {
+  const { records, importTab } = setup();
+  const draft = draftOf(await importTab.prepare({ name: 'a.pdf', bytes: BYTES }));
+  const [first, second] = await Promise.all([importTab.confirm(draft, ANSWERS), importTab.confirm(draft, ANSWERS)]);
+  assert.ok(first.ok);
+  assert.equal(!second.ok && second.reason, 'already-imported');
+  assert.equal((await records.songs.reader.list()).length, 1);
+});
+
+test('черга confirm не застрягає після винятку: наступний виклик виконується', async () => {
+  let fail = true;
+  const { records, importTab } = setup({
+    songsWriter: (put) => async (/** @type {any} */ song) => {
+      if (fail) throw new Error('збій');
+      return put(song);
+    },
+  });
+  const draft = draftOf(await importTab.prepare({ name: 'a.pdf', bytes: BYTES }));
+  await assert.rejects(importTab.confirm(draft, ANSWERS), /збій/);
+  fail = false;
+  assert.ok((await importTab.confirm(draft, ANSWERS)).ok);
+  assert.equal((await records.songs.reader.list()).length, 1);
+});

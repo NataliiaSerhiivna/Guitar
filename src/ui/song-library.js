@@ -12,6 +12,8 @@ export class SongLibrary extends HTMLElement {
   services = null;
   /** @type {import('../app/manage-songs.js').SongQuery} */
   query = { query: '', status: 'all', sort: 'title' };
+  /** Номер останнього запиту списку: відповідь на старіший запит не перезаписує новішу. */
+  generation = 0;
 
   connectedCallback() {
     this.showLibrary();
@@ -37,7 +39,12 @@ export class SongLibrary extends HTMLElement {
     );
     sort.addEventListener('change', () => this.setQuery({ sort: /** @type {any} */ (sort.value) }));
     const file = /** @type {HTMLInputElement} */ (h('input', { type: 'file', accept: importTab.extensions.map((e) => `.${e}`).join(',') }));
-    file.addEventListener('change', () => file.files?.[0] && this.startImport(file.files[0]));
+    file.addEventListener('change', () => {
+      const chosen = file.files?.[0];
+      // Скидаємо вибір: той самий файл (виправлений після помилки) можна обрати ще раз.
+      file.value = '';
+      if (chosen) this.startImport(chosen);
+    });
 
     this.replaceChildren(
       h('section', { className: 'toolbar' }, labeled('Імпортувати таб', file), search, status, sort),
@@ -56,7 +63,9 @@ export class SongLibrary extends HTMLElement {
   async refresh() {
     const body = this.querySelector('tbody');
     if (!this.services || !body) return;
+    const generation = ++this.generation;
     const songs = await this.services.manageSongs.list(this.query);
+    if (generation !== this.generation) return;
     body.replaceChildren(
       ...songs.map((song) => {
         const status = /** @type {HTMLSelectElement} */ (
@@ -67,7 +76,14 @@ export class SongLibrary extends HTMLElement {
           )
         );
         status.addEventListener('change', async () => {
-          await this.services?.manageSongs.update(song.id, { status: /** @type {any} */ (status.value) });
+          const alert = /** @type {HTMLElement} */ (this.querySelector('[role=alert]'));
+          try {
+            await this.services?.manageSongs.update(song.id, { status: /** @type {any} */ (status.value) });
+            alert.textContent = '';
+          } catch (error) {
+            alert.textContent = `Статус не змінено: ${error instanceof Error ? error.message : String(error)}`;
+          }
+          // І після збою: список знову показує те, що справді збережено.
           await this.refresh();
         });
         return h(

@@ -8,6 +8,16 @@ import { STATUS_LABELS } from './labels.js';
 const DENOMINATORS = [1, 2, 4, 8, 16, 32];
 
 /**
+ * Повідомлення про невдале збереження за `reason` результату ImportTab.confirm (правило 5 CLAUDE.md).
+ * @type {Record<string, (result: any) => string>}
+ */
+const FAILURE_MESSAGES = {
+  'invalid-fields': (r) => r.errors.map((/** @type {{ message: string }} */ e) => e.message).join('. '),
+  'invalid-tab': (r) => `Таб не пройшов перевірку: ${r.errors.map((/** @type {{ label: string }} */ g) => g.label).join('; ')}`,
+  'already-imported': () => 'Цей файл уже імпортовано. Відкрийте його ще раз, щоб замінити таб.',
+};
+
+/**
  * Група помилок чи попереджень: заголовок із кількістю, приклади під ним.
  * @param {import('../app/issues.js').IssueGroup} group
  */
@@ -46,6 +56,7 @@ export class ImportReview extends HTMLElement {
     );
     const message = h('p', { className: 'error', role: 'alert' });
     const blocked = draft.kind === 'tab' && draft.errors.length > 0;
+    const submit = /** @type {HTMLButtonElement} */ (h('button', { type: 'submit', disabled: blocked }, draft.existing ? 'Замінити таб' : 'Зберегти'));
 
     const form = /** @type {HTMLFormElement} */ (
       h(
@@ -59,7 +70,7 @@ export class ImportReview extends HTMLElement {
         h(
           'div',
           { className: 'actions' },
-          h('button', { type: 'submit', disabled: blocked }, draft.existing ? 'Замінити таб' : 'Зберегти'),
+          submit,
           h('button', { type: 'button', onclick: () => this.dispatchEvent(new CustomEvent('cancelled', { bubbles: true })) }, 'Скасувати'),
         ),
       )
@@ -67,24 +78,28 @@ export class ImportReview extends HTMLElement {
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      if (!this.importTab) return;
+      if (!this.importTab || submit.disabled) return;
       message.textContent = '';
-      const result = await this.importTab.confirm(draft, {
-        title: title.value,
-        artist: artist.value,
-        status: /** @type {import('../domain/records.js').Song['status']} */ (status.value),
-        timeSignature: draft.kind === 'tab' ? [Number(beats.value), Number(unit.value)] : undefined,
-        replace: Boolean(draft.existing),
-      });
-      if (result.ok) {
-        this.dispatchEvent(new CustomEvent('imported', { bubbles: true, detail: result.song }));
-      } else if (result.reason === 'invalid-fields') {
-        message.textContent = result.errors.map((e) => e.message).join('. ');
-      } else if (result.reason === 'invalid-tab') {
-        message.textContent = `Таб не пройшов перевірку: ${result.errors.map((g) => g.label).join('; ')}`;
-      } else {
-        message.textContent = 'Цей файл уже імпортовано. Відкрийте його ще раз, щоб замінити таб.';
+      // Кнопка вимкнена на час збереження: повторний клік не запускає другий confirm.
+      submit.disabled = true;
+      try {
+        const result = await this.importTab.confirm(draft, {
+          title: title.value,
+          artist: artist.value,
+          status: /** @type {import('../domain/records.js').Song['status']} */ (status.value),
+          timeSignature: draft.kind === 'tab' ? [Number(beats.value), Number(unit.value)] : undefined,
+          replace: Boolean(draft.existing),
+        });
+        if (result.ok) {
+          this.dispatchEvent(new CustomEvent('imported', { bubbles: true, detail: result.song }));
+          return;
+        }
+        message.textContent = FAILURE_MESSAGES[result.reason](result);
+      } catch (error) {
+        // Збій сховища посеред запису (ADR-0019): повторний імпорт того самого файлу це доробить.
+        message.textContent = `Не вдалося зберегти: ${error instanceof Error ? error.message : String(error)}. Спробуйте ще раз.`;
       }
+      submit.disabled = false;
     });
 
     this.replaceChildren(

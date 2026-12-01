@@ -12,7 +12,7 @@ test('систематична помилка в кожній ноті — од�
   assert.equal(groups.length, 1);
   assert.equal(groups[0].count, 1000);
   assert.equal(groups[0].examples.length, EXAMPLES_PER_GROUP);
-  assert.equal(groups[0].label, '/bars/*/events/*/notes/*/string: має бути >= #');
+  assert.equal(groups[0].label, '/bars/*/events/*/notes/*/string: має бути >= 1');
   assert.equal(groups[0].examples[0], '/bars/0/events/0/notes/0/string: має бути >= 1');
 });
 
@@ -50,4 +50,13 @@ test('попередження групуються за кодом; невід�
 test('порожній вхід — порожній список', () => {
   assert.deepEqual(groupErrors([]), []);
   assert.deepEqual(groupWarnings([]), []);
+});
+
+test('підпис групи зберігає межі й формати з повідомлення (без «#»)', () => {
+  const [group] = groupErrors([
+    { path: '/tuning/0', message: 'не відповідає формату ^[A-G][#b]?[0-9]$' },
+    { path: '/tuning/3', message: 'не відповідає формату ^[A-G][#b]?[0-9]$' },
+  ]);
+  assert.equal(group.count, 2);
+  assert.equal(group.label, '/tuning/*: не відповідає формату ^[A-G][#b]?[0-9]$');
 });
