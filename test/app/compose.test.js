@@ -1,0 +1,102 @@
+// Тест під'єднання (ADR-0018, plan.md «Знахідки» M5): кожного записувача отримує щонайбільше один сервіс,
+// і лише власник із таблиці «Сховища» в docs/architecture.md. Таблицю тест читає з документа,
+// тож якщо документ і код розійдуться, тест упаде.
+// Записувачі сховищ, чиїх сервісів ще немає (журнал, записи), не має отримати ніхто.
+// Записувача, якого власник поки не використовує (нотатки — M7), можна ще не передавати.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createMemoryFileStore, createMemoryStores } from '../../src/adapters/memory/memory-stores.js';
+import { compose, FACTORIES } from '../../src/app/compose.js';
+
+/**
+ * Рядки таблиці «Сховища»: «де» → власник.
+ * @returns {{ where: string, owner: string }[]}
+ */
+function ownersFromArchitecture() {
+  const md = readFileSync(new URL('../../docs/architecture.md', import.meta.url), 'utf8');
+  const section = md.split('## Сховища')[1].split('\n## ')[0];
+  return section
+    .split('\n')
+    .filter((line) => line.startsWith('|') && !line.startsWith('|---') && !line.startsWith('| Дані'))
+    .map((line) => line.split('|').map((cell) => cell.trim()))
+    .map((cells) => ({ where: cells[2], owner: cells[4] }));
+}
+
+/**
+ * Записувачі середовища за місцем із колонки «Де»: IndexedDB `name` або OPFS `/folder/…`.
+ * @param {import('../../src/app/compose.js').Environment} env
+ * @param {string} where
+ */
+function writerAt(env, where) {
+  const idb = where.match(/^IndexedDB `(\w+)`/);
+  if (idb) return /** @type {Record<string, { writer: object }>} */ (/** @type {unknown} */ (env.records))[idb[1]]?.writer;
+  const opfs = where.match(/^OPFS `\/(\w+)\//);
+  if (opfs) return /** @type {Record<string, { writer: object }>} */ (env.files)[opfs[1]]?.writer;
+  throw new Error(`Невідоме місце в таблиці «Сховища»: ${where}`);
+}
+
+/**
+ * Усі об'єкти, досяжні з залежностей сервісу (крім інших сервісів — їх фабрики-шпигуни повертають порожніми).
+ * @param {unknown} value
+ * @param {Set<unknown>} [seen]
+ */
+function reachable(value, seen = new Set()) {
+  if (value === null || typeof value !== 'object' || seen.has(value)) return seen;
+  seen.add(value);
+  for (const child of Object.values(value)) reachable(child, seen);
+  return seen;
+}
+
+function environment() {
+  return {
+    records: createMemoryStores(),
+    files: { sources: createMemoryFileStore(), recordings: createMemoryFileStore() },
+    tabSources: { pdf: { parse: async () => ({ kind: /** @type {const} */ ('unreadable'), message: '' }) } },
+    validator: { validate: () => ({ ok: /** @type {const} */ (false), errors: [] }) },
+    hasher: { sha256: async () => '' },
+    clock: { now: () => 0 },
+    ids: { newId: () => 'id' },
+  };
+}
+
+/** Збирає сервіси фабриками-шпигунами: запам'ятовує залежності кожного сервісу за назвою. */
+function spyCompose() {
+  const env = environment();
+  /** @type {Record<string, unknown>} */
+  const deps = {};
+  const spies = Object.fromEntries(
+    Object.keys(FACTORIES).map((name) => [name, (/** @type {unknown} */ d) => ((deps[name] = d), {})]),
+  );
+  compose(env, /** @type {any} */ (spies));
+  return { env, deps };
+}
+
+const OWNERS = ownersFromArchitecture();
+
+test('таблиця «Сховища» прочитана: є власники ImportTab і ManageSongs', () => {
+  const owners = OWNERS.map((r) => r.owner);
+  assert.ok(owners.includes('ImportTab') && owners.includes('ManageSongs'), JSON.stringify(OWNERS));
+  assert.ok(OWNERS.length >= 7);
+});
+
+for (const { where, owner } of OWNERS) {
+  test(`${where}: записувача отримує лише ${owner} (або ніхто, поки сервісу немає)`, (t) => {
+    const { env, deps } = spyCompose();
+    if (where.includes('з\'явиться')) return t.skip('сховища ще немає');
+    const writer = writerAt(env, where);
+    assert.ok(writer, `у середовищі немає записувача для ${where}`);
+    const holders = Object.entries(deps)
+      .filter(([, d]) => reachable(d).has(writer))
+      .map(([name]) => name);
+    // Щонайбільше власник: записувача нотаток ManageSongs отримає в M7, коли з'являться нотатки.
+    const allowed = Object.hasOwn(FACTORIES, owner) ? [owner] : [];
+    assert.ok(holders.every((h) => allowed.includes(h)), `записувача ${where} отримали: ${holders}; дозволено: ${allowed}`);
+  });
+}
+
+test('справжнє збирання дає сервіси ImportTab і ManageSongs', () => {
+  const services = compose(environment());
+  assert.equal(typeof services.importTab.prepare, 'function');
+  assert.equal(typeof services.manageSongs.list, 'function');
+});

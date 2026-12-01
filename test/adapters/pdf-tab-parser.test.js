@@ -92,3 +92,22 @@ for (const name of NO_PDF ? [] : readdirSync(PDF_DIR).filter((f) => f.endsWith('
     assert.equal(notes, (await printedNotesOf(bytesOf(name))).count, 'кількість нот = кількість надрукованих');
   });
 }
+
+test('порожній файл — unreadable (MissingPDFException / InvalidPDFException pdfjs)', async () => {
+  assert.equal((await parser.parse(new Uint8Array())).kind, 'unreadable');
+});
+
+test('помилка не через файл (конфігурація, код) прокидається, а не стає unreadable', async () => {
+  const broken = createPdfTabParser({
+    read: async () => {
+      throw new Error('No "GlobalWorkerOptions.workerSrc" specified.');
+    },
+  });
+  await assert.rejects(broken.parse(new Uint8Array([1])), /workerSrc/);
+});
+
+test('пошкоджений PDF від pdfjs (за name) — unreadable', async () => {
+  const error = Object.assign(new Error('Invalid PDF structure.'), { name: 'InvalidPDFException' });
+  const broken = createPdfTabParser({ read: async () => Promise.reject(error) });
+  assert.equal((await broken.parse(new Uint8Array([1]))).kind, 'unreadable');
+});

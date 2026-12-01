@@ -10,8 +10,8 @@ flowchart TB
   UI["UI — src/ui<br/>Бібліотека · Імпорт/перевірка · Практика · Тюнер · Журнал"]
   APP["Сервіси застосунку — src/app<br/>ImportTab · ManageSongs · Practice · Record · Progress"]
   DOM["Домен — src/domain (чисті функції)<br/>модель табу + JSON Schema (дані) · інваріанти табу · складність · порівняння нот · підсумок · нота↔частота"]
-  PORTS["Порти — src/ports<br/>TabSource · TabValidator · SongRepo · TabRepo · NoteRepo · SessionLog<br/>RecordingStore · PitchStream · Recorder · Clock · TabRenderer"]
-  AD["Адаптери — src/adapters<br/>PdfTabParser(pdf.js) · AsciiTabParser · AjvTabValidator(ajv) · IndexedDB · OPFS<br/>WebAudio+AudioWorklet(YIN) · MediaRecorder · AudioContext-метроном · рендерер"]
+  PORTS["Порти — src/ports<br/>TabSource · TabValidator · SongRepo · TabRepo · NoteRepo · SessionLog<br/>RecordingStore · PitchStream · Recorder · Clock · Hasher · IdGenerator · TabRenderer"]
+  AD["Адаптери — src/adapters<br/>PdfTabParser(pdf.js) · AsciiTabParser (не в MVP, M3 пропущено) · AjvTabValidator(ajv) · WebCrypto · IndexedDB · OPFS<br/>WebAudio+AudioWorklet(YIN) · MediaRecorder · AudioContext-метроном · рендерер"]
   UI --> APP
   APP --> DOM
   APP --> PORTS
@@ -28,14 +28,14 @@ flowchart TB
 | `src/adapters` | `domain`, `ports`, зовнішні бібліотеки, браузерні API |
 | `src/ui` | `app` (і точка збирання `src/main.js`, де адаптери під'єднуються до сервісів) |
 
-Адаптери під'єднуються до сервісів в одному місці, у точці збирання `src/main.js`: залежності передаються явно (DI через конструктор або фабрику). Для тестів є адаптери в пам'яті.
+Адаптери під'єднуються до сервісів в одному місці, у точці збирання `src/main.js`: залежності передаються явно (DI через фабрики). Хто яке сховище отримує, вирішує функція `compose` (`src/app/compose.js`), яку `main.js` викликає зі справжніми адаптерами, а тест під'єднання — з адаптерами в пам'яті (ADR-0019). Для тестів є адаптери в пам'яті.
 
 Порти сховищ (`src/ports/storage.js`) поділено на **читача** й **записувача** — два окремі об'єкти `{ reader, writer }` (ADR-0018). Записувача сховища отримує лише власник із таблиці «Сховища», решта — читача. Однаковість адаптерів у пам'яті і справжніх перевіряє спільний контракт `test/contracts/storage-contract.js`: у Node і в Chrome (Playwright).
 
 ## Модель даних (домен)
 ```
-Song { id, title, artist, status: 'learning'|'learned', level: 1..100, tabId, sourceFileId, createdAt }
-Tab  { id, schemaVersion, sourceHash, tuning: [E4,B3,G3,D3,A2,E2] /* tuning[0] — 1-ша струна, ADR-0016 */, tempo?: BPM, capo?: 1..24, timeSignature?: [4,4],
+Song { id, title, artist, status: 'learning'|'learned', level?: 1..100, tabId?, sourceFileId, createdAt }   // level і tabId немає у вкладення; id незалежний (ADR-0019)
+Tab  { id /* = sourceHash, ADR-0019 */, schemaVersion, sourceHash, tuning: [E4,B3,G3,D3,A2,E2] /* tuning[0] — 1-ша струна, ADR-0016 */, tempo?: BPM, capo?: 1..24, timeSignature?: [4,4],
        bars: Bar[] }
 Bar  { index, events: Event[] }
 Event{ index, notes: Note[] }              // одночасні ноти = одна подія
@@ -76,18 +76,22 @@ sequenceDiagram
   participant P as PdfTabParser (pdf.js)
   participant S as TabValidator (порт → AjvTabValidator)
   participant D as Домен
-  participant R as Repos/OPFS
+  participant R as OPFS /sources, IndexedDB tabs
+  participant M as ManageSongs
   U->>I: обрала PDF
-  I->>R: зберегти оригінал (OPFS)
+  I->>I: SHA-256 (Hasher) → Tab.id = sourceHash
   I->>P: розібрати
   P-->>I: сирий таб (струна за y, порядок за x, такти, техніки, темп)
-  I->>S: validate(сирий таб) — до будь-якої доменної функції
+  I->>S: validate(сирий таб + id + sourceHash) — до будь-якої доменної функції
   S-->>I: {ok, tab} / {ok: false, errors[]} — всі помилки разом
-  I-->>U: екран перевірки (назва, виправлення)
+  I-->>U: екран перевірки (назва, виконавець, розмір; помилки й попередження групами; «Замінити таб?», якщо файл уже імпортовано)
   U->>I: підтвердила
+  I->>S: validate(таб + розмір з екрана)
   I->>D: обчислити складність
-  I->>R: зберегти Tab + Song
+  I->>R: 1) оригінал → OPFS, 2) Tab → IndexedDB
+  I->>M: 3) додати / оновити пісню
 ```
+Нічого не записується до підтвердження. Порядок «оригінал → таб → пісня» і повторний імпорт — ADR-0019.
 
 ### 2. Практика (режим «слухаю»)
 ```

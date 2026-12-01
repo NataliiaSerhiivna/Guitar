@@ -1,0 +1,99 @@
+// M6: імпорт → екран перевірки → бібліотека, на справжніх адаптерах (IndexedDB, OPFS, pdfjs з worker).
+// Чужі PDF лежать у test/fixtures/private/pdf/ і в git не потрапляють, тож ці тести без них пропускаються.
+// Тест битого файлу публічний: він іде і в CI та ловить worker pdfjs без налаштування
+// (тоді замість «не вдалося прочитати» була б помилка конфігурації, plan.md «Знахідки» M2).
+// Кожен тест Playwright має свій контекст браузера, тобто порожні IndexedDB і OPFS.
+import { test, expect } from '@playwright/test';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const PDF_DIR = fileURLToPath(new URL('../test/fixtures/private/pdf/', import.meta.url));
+const MOVCHATY = `${PDF_DIR}Мовчати.pdf`;
+const RUSHNYK = `${PDF_DIR}Пісня про рушник (Yuriy Palamarchuk).pdf`;
+const NO_PDF = !existsSync(MOVCHATY);
+
+/** @param {import('@playwright/test').Page} page */
+const fileInput = (page) => page.getByLabel('Імпортувати таб');
+/** @param {import('@playwright/test').Page} page */
+const rows = (page) => page.locator('tbody tr[data-song-id]');
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('song-library table')).toBeVisible();
+});
+
+test('битий PDF — «не вдалося прочитати», нічого не збережено', async ({ page }) => {
+  await fileInput(page).setInputFiles({ name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('це не PDF') });
+  await expect(page.getByRole('alert')).toContainText('PDF не вдалося прочитати');
+  await expect(rows(page)).toHaveCount(0);
+});
+
+test('непідтримуваний файл — повідомлення з переліком форматів', async ({ page }) => {
+  await fileInput(page).setInputFiles({ name: 'tab.txt', mimeType: 'text/plain', buffer: Buffer.from('e|---0---|') });
+  await expect(page.getByRole('alert')).toContainText('не підтримуються');
+});
+
+test.describe('приватні PDF', () => {
+  test.skip(NO_PDF, 'немає приватних PDF у test/fixtures/private/pdf/');
+
+  test('імпорт «Мовчати.pdf» → пісня в бібліотеці з рівнем; після перезавантаження лишається', async ({ page }) => {
+    await fileInput(page).setInputFiles(MOVCHATY);
+    await expect(page.getByRole('heading', { name: 'Перевірка імпорту' })).toBeVisible();
+    await expect(page.getByText(/Розпізнано тактів: \d+/)).toBeVisible();
+    await expect(page.getByLabel('Назва')).toHaveValue('Мовчати');
+    await page.getByLabel('Виконавець').fill('Skofka');
+    await page.getByRole('button', { name: 'Зберегти' }).click();
+
+    await expect(rows(page)).toHaveCount(1);
+    const row = rows(page).first();
+    await expect(row).toContainText('Мовчати');
+    await expect(row.locator('td.level')).toHaveText(/^(100|[1-9]\d?)$/);
+
+    await page.reload();
+    await expect(rows(page)).toHaveCount(1);
+    await expect(rows(page).first()).toContainText('Skofka');
+  });
+
+  test('повторний імпорт того самого файлу питає «Замінити таб?» і зберігає виправлення', async ({ page }) => {
+    await fileInput(page).setInputFiles(MOVCHATY);
+    await page.getByLabel('Назва').fill('Мовчати (виправлено)');
+    await page.getByLabel('Долей у такті').fill('6');
+    await page.getByLabel('Тривалість долі').selectOption('8');
+    await page.getByRole('button', { name: 'Зберегти' }).click();
+    await expect(rows(page)).toHaveCount(1);
+
+    await fileInput(page).setInputFiles(MOVCHATY);
+    await expect(page.getByText('Цей файл уже імпортовано («Мовчати (виправлено)»). Замінити таб?')).toBeVisible();
+    await expect(page.getByLabel('Назва')).toHaveValue('Мовчати (виправлено)');
+    await expect(page.getByLabel('Долей у такті')).toHaveValue('6');
+    await expect(page.getByLabel('Тривалість долі')).toHaveValue('8');
+    await page.getByRole('button', { name: 'Замінити таб' }).click();
+    await expect(rows(page)).toHaveCount(1);
+  });
+
+  test('PDF без табу — вкладення з рівнем «—», у сортуванні за рівнем — у кінці; пошук і фільтр', async ({ page }) => {
+    await fileInput(page).setInputFiles(RUSHNYK);
+    await expect(page.getByText(/вкладення/)).toBeVisible();
+    await page.getByLabel('Назва').fill('Пісня про рушник');
+    await page.getByRole('button', { name: 'Зберегти' }).click();
+    await fileInput(page).setInputFiles(MOVCHATY);
+    await page.getByRole('button', { name: 'Зберегти' }).click();
+    await expect(rows(page)).toHaveCount(2);
+
+    await page.getByLabel('Сортування').selectOption('level');
+    await expect(rows(page).first()).toContainText('Мовчати');
+    await expect(rows(page).last().locator('td.level')).toHaveText('—');
+
+    await page.getByLabel('Пошук').fill('РУШН');
+    await expect(rows(page)).toHaveCount(1);
+    await page.getByLabel('Пошук').fill('');
+
+    await page.getByLabel('Статус: Мовчати').selectOption('learned');
+    await page.getByLabel('Статус', { exact: true }).selectOption('learned');
+    await expect(rows(page)).toHaveCount(1);
+    await expect(rows(page).first()).toContainText('Мовчати');
+    await page.reload();
+    await page.getByLabel('Статус', { exact: true }).selectOption('learned');
+    await expect(rows(page)).toHaveCount(1);
+  });
+});

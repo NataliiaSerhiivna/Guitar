@@ -1,0 +1,20 @@
+// Порти середовища: хеш, час, ідентифікатори. Шар app не звертається до `crypto` чи `Date` напряму
+// (ESLint no-undef), тож отримує їх через ці порти (ADR-0019). Лише контракти (JSDoc-типи).
+// Реалізація — src/adapters/system.js (WebCrypto працює і в браузері, і в Node 22).
+
+/**
+ * `sha256` — SHA-256 байтів як 64 малі шістнадцяткові цифри (формат `Tab.sourceHash`).
+ * @typedef {{ sha256(bytes: Uint8Array): Promise<string> }} Hasher
+ */
+
+/**
+ * `now` — мілісекунди від епохи Unix (як `Date.now()`).
+ * @typedef {{ now(): number }} Clock
+ */
+
+/**
+ * `newId` — новий унікальний рядок-ідентифікатор (id пісні).
+ * @typedef {{ newId(): string }} IdGenerator
+ */
+
+export {};

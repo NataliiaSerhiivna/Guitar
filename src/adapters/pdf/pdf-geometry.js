@@ -1,7 +1,23 @@
 // Читання PDF через pdfjs-dist: текст із координатами + прямокутники-обрамлення векторних підшляхів
 // у координатах сторінки (ADR-0014: тактові риски — векторна графіка). Єдине місце, що знає про pdfjs.
-// Legacy-збірка pdfjs працює і в Node (тести без браузера), і в браузері; worker для браузера — M6.
-import { getDocument, OPS, Util } from 'pdfjs-dist/legacy/build/pdf.mjs';
+// Legacy-збірка pdfjs працює і в Node (тести без браузера), і в браузері. У браузері потрібен worker:
+// його URL передає точка збирання (`configurePdfWorker`), у Node pdfjs обходиться без нього.
+import { getDocument, GlobalWorkerOptions, OPS, Util } from 'pdfjs-dist/legacy/build/pdf.mjs';
+
+/**
+ * Помилки pdfjs, що означають «файл не прочитати» (пошкоджений, зашифрований, порожній), за `name`.
+ * Решта (конфігурація, помилки в нашому коді) — не властивість файлу, їх прокидаємо далі.
+ */
+export const UNREADABLE_PDF_ERRORS = Object.freeze(['InvalidPDFException', 'PasswordException', 'MissingPDFException']);
+
+/**
+ * URL worker-а pdfjs для браузера. Без нього pdfjs у браузері відмовляє на кожному файлі
+ * (plan.md, «Знахідки» M2), і така помилка не є `unreadable`.
+ * @param {string} workerSrc
+ */
+export function configurePdfWorker(workerSrc) {
+  GlobalWorkerOptions.workerSrc = workerSrc;
+}
 
 /** @typedef {import('./tab-layout.js').PageGeometry} PageGeometry */
 /** @typedef {import('./tab-layout.js').Box} Box */

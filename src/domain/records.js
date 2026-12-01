@@ -3,14 +3,16 @@
 // Час — мілісекунди від епохи Unix (як `Date.now()`), щоб записи сортувалися як числа.
 
 /**
- * Пісня в бібліотеці. `tabId` немає, якщо PDF без табу збережено як вкладення (spec F2).
+ * Пісня в бібліотеці. `tabId` і `level` немає, якщо PDF без табу збережено як вкладення (spec F2):
+ * без табу складність не рахується, бібліотека показує «—» (ADR-0019).
  * `sourceFileId` — ім'я файлу оригіналу в OPFS `/sources` (`{sourceHash}.{ext}`).
+ * `id` пісні не залежить від хешу (на відміну від `Tab.id`, ADR-0019).
  * @typedef {{
  *   id: string,
  *   title: string,
  *   artist: string,
  *   status: 'learning' | 'learned',
- *   level: number,
+ *   level?: number,
  *   tabId?: string,
  *   sourceFileId: string,
  *   createdAt: number,
