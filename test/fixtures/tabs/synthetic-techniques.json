@@ -22,7 +22,7 @@
       "events": [
         { "index": 0, "notes": [{ "string": 1, "fret": 12, "techniques": ["harmonic"] }, { "string": 6, "fret": 0, "techniques": [] }] },
         { "index": 1, "notes": [{ "string": 1, "fret": 0, "harmonicFret": 24, "techniques": ["artificial-harmonic"] }] },
-        { "index": 2, "notes": [{ "string": 4, "fret": 2, "techniques": ["ghost"] }] },
+        { "index": 2, "notes": [{ "string": 4, "fret": 2, "techniques": ["parenthesized"] }] },
         { "index": 3, "notes": [{ "string": 6, "techniques": ["mute"] }, { "string": 5, "techniques": ["mute"] }, { "string": 4, "techniques": ["mute"] }] }
       ]
     }

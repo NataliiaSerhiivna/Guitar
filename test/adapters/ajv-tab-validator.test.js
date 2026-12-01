@@ -134,7 +134,7 @@ const CASES = [
   { name: 'струна 0', spoil: (t) => (t.bars[0].events[1].notes[0].string = 0), path: '/bars/0/events/1/notes/0/string', message: />= 1/ },
   { name: 'прийом двічі', spoil: (t) => (t.bars[0].events[0].notes[1].techniques = ['mute', 'mute']), path: '/bars/0/events/0/notes/1/techniques', message: /повторюються/ },
   { name: 'немає ладу в незаглушеної ноти', spoil: (t) => delete t.bars[0].events[1].notes[0].fret, path: '/bars/0/events/1/notes/0/fret', message: /обов'язкове/ },
-  { name: 'немає ладу, прийом не mute', spoil: (t) => (t.bars[0].events[1].notes[0] = { string: 3, techniques: ['ghost'] }), path: '/bars/0/events/1/notes/0/fret', message: /обов'язкове/ },
+  { name: 'немає ладу, прийом не mute', spoil: (t) => (t.bars[0].events[1].notes[0] = { string: 3, techniques: ['parenthesized'] }), path: '/bars/0/events/1/notes/0/fret', message: /обов'язкове/ },
   { name: 'флажолет за межами грифа', spoil: (t) => (t.bars[0].events[0].notes[1].harmonicFret = 25), path: '/bars/0/events/0/notes/1/harmonicFret', message: /<= 24/ },
   { name: 'немає techniques', spoil: (t) => delete t.bars[0].events[1].notes[0].techniques, path: '/bars/0/events/1/notes/0/techniques', message: /обов'язкове/ },
   { name: '7 нот в одній події', spoil: (t) => (t.bars[0].events[1].notes = Array(7).fill({ string: 1, fret: 0, techniques: [] })), path: '/bars/0/events/1/notes', message: /щонайбільше 6/ },

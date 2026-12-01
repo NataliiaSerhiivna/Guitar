@@ -8,8 +8,10 @@
  * - `slide` — sl., `hammer` — H, `pull` — P, `bend` — B;
  * - `harmonic` — натуральна флажолетна нота (`<12>`);
  * - `artificial-harmonic` — штучний флажолет (AH);
- * - `mute` — заглушена нота (X), `ghost` — ледь чутна нота (`(2)`).
- * @typedef {'slide'|'hammer'|'pull'|'bend'|'harmonic'|'artificial-harmonic'|'mute'|'ghost'} Technique
+ * - `mute` — заглушена нота (X);
+ * - `parenthesized` — нота в дужках (`(2)`, `(X)`): продовження ліги або ледь чутна нота (ghost).
+ *   За текстом PDF їх не розрізнити, тож модель їх не розрізняє (ADR-0015). Грати таку ноту не обов'язково.
+ * @typedef {'slide'|'hammer'|'pull'|'bend'|'harmonic'|'artificial-harmonic'|'mute'|'parenthesized'} Technique
  */
 
 /**
@@ -63,7 +65,7 @@ export const TECHNIQUES = Object.freeze([
   'harmonic',
   'artificial-harmonic',
   'mute',
-  'ghost',
+  'parenthesized',
 ]);
 
 export const STRING_COUNT = 6;
