@@ -1,6 +1,7 @@
 // Справжні адаптери сховищ (IndexedDB, OPFS) у Chrome проти того самого контракту,
 // що й адаптери в пам'яті в Node (test/contracts/storage-contract.js, ADR-0018).
 // Модулі імпортуються в сторінці через dev-сервер Vite; кожен випадок — у свіжій БД / папці OPFS.
+/* global indexedDB */
 import { test, expect } from '@playwright/test';
 import { FILE_CASES, RECORD_CASES } from '../test/contracts/storage-contract.js';
 
@@ -108,4 +109,41 @@ test('дані лишаються після перезавантаження с
   );
 
   expect(after).toEqual({ title: 'Мовчати', unfinalized: [['r1', false]], bytes: [1, 2, 3], otherFolder: [] });
+});
+
+test('міграція БД 1 → 2 (M8): наявні пісні лишаються, з\'являється порожнє сховище settings', async ({ page }) => {
+  const name = `migrate-${Date.now()}`;
+  const after = await page.evaluate(
+    async ({ name, modules }) => {
+      // БД версії 1, як до M8: сирим API, бо адаптер відкриває лише поточну версію.
+      // Для міграції 1 → 2 важить лише oldVersion = 1 і наявні дані, тож тут лише `songs`.
+      await new Promise((resolve, reject) => {
+        const open = indexedDB.open(name, 1);
+        open.onupgradeneeded = () => open.result.createObjectStore('songs', { keyPath: 'id' });
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const tx = open.result.transaction('songs', 'readwrite');
+          tx.objectStore('songs').put({ id: 's1', title: 'Мовчати', artist: '—', status: 'learning', sourceFileId: 'aa.pdf', createdAt: 1 });
+          tx.oncomplete = () => {
+            open.result.close();
+            resolve(undefined);
+          };
+        };
+      });
+      const { openRecordStores, deleteRecordStores, DB_VERSION } = await import(modules.IDB);
+      const { stores, close } = await openRecordStores(name);
+      const result = {
+        version: DB_VERSION,
+        title: (await stores.songs.reader.get('s1'))?.title,
+        settingsBefore: (await stores.settings.reader.get()) ?? null,
+      };
+      await stores.settings.writer.put({ a4: 441, tuningId: 'standard' });
+      Object.assign(result, { settingsAfter: await stores.settings.reader.get() });
+      close();
+      await deleteRecordStores(name);
+      return result;
+    },
+    { name, modules: { IDB } },
+  );
+  expect(after).toEqual({ version: 2, title: 'Мовчати', settingsBefore: null, settingsAfter: { a4: 441, tuningId: 'standard' } });
 });

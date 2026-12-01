@@ -88,6 +88,7 @@ const WRITER_METHODS = {
   notes: ['put', 'delete'],
   sessions: ['append'],
   recordings: ['put', 'delete'],
+  settings: ['put'],
 };
 
 /** Методи читання кожного сховища: у записувача їх не має бути. */
@@ -97,6 +98,7 @@ const READER_METHODS = {
   notes: ['get', 'listBySong'],
   sessions: ['listBySong', 'listAll'],
   recordings: ['get', 'listBySong', 'listUnfinalized'],
+  settings: ['get'],
 };
 
 /** @param {object} facet */
@@ -251,6 +253,21 @@ export const RECORD_CASES = [
       await recordings.writer.delete('r2');
       await recordings.writer.delete('немає');
       equal(ids(await recordings.reader.listBySong('s1')), ['r1'], 'після delete');
+    },
+  },
+  {
+    name: 'налаштування: нічого не збережено — undefined; put повністю замінює; зберігається копія (ADR-0022)',
+    async run({ settings }) {
+      equal(await settings.reader.get(), undefined, 'порожнє сховище');
+      const value = /** @type {import('../../src/domain/settings.js').Settings} */ ({ a4: 442, tuningId: 'drop-d' });
+      await settings.writer.put(value);
+      value.a4 = 1;
+      const read = await settings.reader.get();
+      equal(read, { a4: 442, tuningId: 'drop-d' }, 'після put');
+      if (read) read.a4 = 2;
+      equal(await settings.reader.get(), { a4: 442, tuningId: 'drop-d' }, 'зміна прочитаного не змінює збереженого');
+      await settings.writer.put({ a4: 440, tuningId: 'standard' });
+      equal(await settings.reader.get(), { a4: 440, tuningId: 'standard' }, 'другий put замінює');
     },
   },
 ];

@@ -28,6 +28,11 @@ export default [
     languageOptions: { globals: globals.browser },
   },
   {
+    // AudioWorklet має власну глобальну область: registerProcessor, sampleRate, currentTime, без window/document.
+    files: ['src/adapters/**/*-worklet.js'],
+    languageOptions: { globals: globals.audioWorklet },
+  },
+  {
     files: ['test/**/*.js', 'e2e/**/*.js', '*.config.js', 'tools/**/*.mjs'],
     languageOptions: { globals: globals.node },
   },

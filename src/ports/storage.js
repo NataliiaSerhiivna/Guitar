@@ -99,6 +99,21 @@
  * }} RecordingWriter
  */
 
+// ---- Налаштування: IndexedDB `settings`, записувач — ManageSettings (ADR-0022) ----
+
+/**
+ * Один запис налаштувань застосунку. `get` повертає збережене як є (може бути неповним чи
+ * зі старими полями) або `undefined`, якщо нічого не збережено; повні налаштування з нього
+ * робить доменна `withDefaults`.
+ * @typedef {{ get(): Promise<Partial<import('../domain/settings.js').Settings> | undefined> }} SettingsReader
+ */
+
+/**
+ * `put` повністю замінює збережені налаштування. Значення має бути вже перевірене (`settingsErrors`):
+ * сховище форму не перевіряє.
+ * @typedef {{ put(settings: import('../domain/settings.js').Settings): Promise<void> }} SettingsWriter
+ */
+
 // ---- Файли: OPFS, одна папка — одне сховище (`/sources` — ImportTab, `/recordings` — Recorder) ----
 
 /**
@@ -134,6 +149,7 @@
  *   notes: Store<NoteReader, NoteWriter>,
  *   sessions: Store<SessionLogReader, SessionLogWriter>,
  *   recordings: Store<RecordingReader, RecordingWriter>,
+ *   settings: Store<SettingsReader, SettingsWriter>,
  * }} RecordStores
  */
 

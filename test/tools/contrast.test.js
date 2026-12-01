@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { checkPairs, contrastRatio, parseColorTokens } from '../../tools/lib/contrast.mjs';
+import { checkPairs, contrastRatio, parseColorTokens, PAIRS } from '../../tools/lib/contrast.mjs';
 
 const css = readFileSync(new URL('../../src/ui/styles/tokens.css', import.meta.url), 'utf8');
 
@@ -28,4 +28,9 @@ test('погана пара ловиться (перевірка не завжд
   const tokens = new Map([['--a', '#777777'], ['--b', '#888888']]);
   const [row] = checkPairs(tokens, [{ fg: '--a', bg: '--b', kind: 'text', where: '' }]);
   assert.equal(row.ok, false);
+});
+
+test('пари не повторюються: одна пара — один рядок, де вживається — у `where`', () => {
+  const keys = PAIRS.map((p) => `${p.fg} / ${p.bg}`);
+  assert.deepEqual(keys.filter((k, i) => keys.indexOf(k) !== i), []);
 });

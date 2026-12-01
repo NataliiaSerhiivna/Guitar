@@ -44,6 +44,7 @@
   --color-danger-soft: #3b1f25;
   --color-warning: #fcd34d;
   --color-warning-soft: #3a3019;
+  --color-success: #86efac; /* тюнер: струна налаштована */
 
   /* Шрифти. */
   --font-sans: system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -52,6 +53,7 @@
   --font-size-md: 1rem;
   --font-size-lg: 1.25rem;
   --font-size-xl: 1.5rem;
+  --font-size-display: 3.5rem; /* нота в тюнері: видно з відстані витягнутої руки */
   --font-weight-normal: 400;
   --font-weight-medium: 500;
   --font-weight-bold: 650;

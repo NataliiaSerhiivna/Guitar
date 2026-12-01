@@ -8,8 +8,8 @@
 ```mermaid
 flowchart TB
   UI["UI — src/ui<br/>Бібліотека · Імпорт/перевірка · Практика · Тюнер · Журнал"]
-  APP["Сервіси застосунку — src/app<br/>ImportTab · ManageSongs · Practice · Record · Progress"]
-  DOM["Домен — src/domain (чисті функції)<br/>модель табу + JSON Schema (дані) · інваріанти табу · складність · порівняння нот · підсумок · нота↔частота"]
+  APP["Сервіси застосунку — src/app<br/>ImportTab · ManageSongs · ManageSettings · Tuner · Practice · Record · Progress"]
+  DOM["Домен — src/domain (чисті функції)<br/>модель табу + JSON Schema (дані) · інваріанти табу · складність · порівняння нот · підсумок · висота ноти табу + нота↔частота + YIN + тюнер + налаштування"]
   PORTS["Порти — src/ports<br/>TabSource · TabValidator · SongRepo · TabRepo · NoteRepo · SessionLog<br/>RecordingStore · PitchStream · Recorder · Clock · Hasher · IdGenerator · TabRenderer"]
   AD["Адаптери — src/adapters<br/>PdfTabParser(pdf.js) · AsciiTabParser (не в MVP, M3 пропущено) · AjvTabValidator(ajv) · WebCrypto · IndexedDB · OPFS<br/>WebAudio+AudioWorklet(YIN) · MediaRecorder · AudioContext-метроном · рендерер"]
   UI --> APP
@@ -45,6 +45,7 @@ FragmentNote { id, songId, fromBar, toBar, text }
 Recording    { id, songId, startedAt, durationMs, file, finalized: boolean }
 SessionEvent { id, songId, at, type: 'attempt-finished', bpmPercent, fromBar, toBar,
                accuracy, mistakes, problemBars[] }
+Settings     { a4: 415..466 /* Гц, 440 */, tuningId: 'standard'|'half-step-down'|'drop-d' }   // один запис (ADR-0022)
 ```
 
 ### Схема табу і перевірка (ADR-0012)
@@ -64,7 +65,7 @@ SessionEvent { id, songId, at, type: 'attempt-finished', bpmPercent, fromBar, to
 | Аудіозаписи | OPFS `/recordings/{id}.webm` | файл, дописується частинами | Recorder |
 | Метадані записів | IndexedDB `recordings` | Recording | Record |
 | Журнал занять | IndexedDB `sessions` | SessionEvent, лише додавання | Practice |
-| Налаштування | IndexedDB `settings` (з'явиться в M8) | стрій, допуски, A4 | UI (Settings) |
+| Налаштування | IndexedDB `settings` | один запис: A4, стрій тюнера (ADR-0022); допуски «слухаю» — M10 | ManageSettings |
 
 ## Потоки даних
 
@@ -95,8 +96,9 @@ sequenceDiagram
 
 ### 2. Практика (режим «слухаю»)
 ```
-Мікрофон → AudioWorklet (окремий потік) → YIN → PitchEvent{midi, confidence, t}
-→ Practice → domain.match(expected, event) → {hit|miss|skip} → UI (колір, курсор)
+Мікрофон → AudioWorklet (окремий потік) → YIN → PitchEvent{hz, confidence, t}
+→ Practice: hz → MIDI з A4 (ManageSettings); очікувана висота — domain.notePitch (ADR-0021)
+→ domain.match(expected, event) → {hit|miss|skip} → UI (колір, курсор)
 → кінець спроби → domain.summarize → SessionLog.append(SessionEvent)
 ```
 
@@ -107,7 +109,10 @@ sequenceDiagram
 ```
 
 ### 4. Тюнер
-Той самий PitchStream → найближча струна → відхилення в центах → UI.
+Той самий PitchStream → Tuner (стрій і A4 читає з `settings`) → domain.tunerReading: найближча струна, відхилення в центах → UI.
+Зміни строю й A4 записує ManageSettings; тюнер підхоплює їх без перезапуску мікрофона (ADR-0022).
+
+Worklet (`src/adapters/audio/pitch-worklet.js`) завантажується через `?worker&url`: Vite збирає його разом з доменним YIN в один файл. `new URL(…, import.meta.url)` у production-збірці ламається (ADR-0021).
 
 ### 5. Метроном
 Кліки плануються за `AudioContext.currentTime` з наперед заданим вікном (ADR-0007).
@@ -123,7 +128,7 @@ sequenceDiagram
 | ajv | JSON Schema; імпортується лише в адаптері `AjvTabValidator` (ADR-0012) | — |
 | idb 8 | обгортка IndexedDB; імпортується лише в `src/adapters/indexeddb/` | ISC (перевірено 2026-12-01) |
 | alphaTab (`@coderline/alphatab` 1.9.0) | читання .gp для еталона M2 (devDependency, лише `tools/`); рендеринг табу — рішення M7 | MPL-2.0 (перевірено 2026-12-01) |
-| власний YIN | розпізнавання висоти звуку | запасний план: `pitchy` — **перевірити наявність і ліцензію** |
+| власний YIN | розпізнавання висоти звуку (`src/domain/yin.js`, ADR-0021): синусоїди ±2 центи, справжня гітара — research/pitch.md | `pitchy` не знадобився |
 | node:test | тести домену й сервісів | вбудовано в Node 22 |
 | Playwright | E2E, фейковий мікрофон (`--use-fake-device-for-media-stream`, `--use-file-for-fake-audio-capture`) | — |
 | ESLint (+ `@eslint/js`, `globals` для flat-конфігу), dependency-cruiser | стиль, правила шарів; ESLint `no-undef` забороняє браузерні/Node API у `domain`, `ports`, `app` | — |

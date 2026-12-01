@@ -54,6 +54,7 @@ function environment() {
     files: { sources: createMemoryFileStore(), recordings: createMemoryFileStore() },
     tabSources: { pdf: { parse: async () => ({ kind: /** @type {const} */ ('unreadable'), message: '' }) } },
     validator: { validate: () => ({ ok: /** @type {const} */ (false), errors: [] }) },
+    pitchStream: { start: async () => ({ stop: async () => {} }) },
     hasher: { sha256: async () => '' },
     clock: { now: () => 0 },
     ids: { newId: () => 'id' },
@@ -95,8 +96,17 @@ for (const { where, owner } of OWNERS) {
   });
 }
 
-test('справжнє збирання дає сервіси ImportTab і ManageSongs', () => {
+test('справжнє збирання дає сервіси ImportTab, ManageSongs, ManageSettings і Tuner', () => {
   const services = compose(environment());
   assert.equal(typeof services.importTab.prepare, 'function');
   assert.equal(typeof services.manageSongs.list, 'function');
+  assert.equal(typeof services.manageSettings.update, 'function');
+  assert.equal(typeof services.tuner.start, 'function');
+});
+
+test('settings: записувача отримує саме ManageSettings, тюнер — лише читача (ADR-0022)', () => {
+  const { env, deps } = spyCompose();
+  assert.ok(reachable(deps.ManageSettings).has(env.records.settings.writer));
+  assert.ok(!reachable(deps.Tuner).has(env.records.settings.writer));
+  assert.ok(reachable(deps.Tuner).has(env.records.settings.reader));
 });

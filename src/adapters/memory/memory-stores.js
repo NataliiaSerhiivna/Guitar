@@ -77,6 +77,8 @@ export function createMemoryStores() {
   /** @type {ReturnType<typeof createTable<import('../../domain/records.js').Recording>>} */
   const recordings = createTable('recordings');
   const all = () => true;
+  /** @type {import('../../domain/settings.js').Settings | undefined} */
+  let settings;
 
   return {
     tabs: {
@@ -119,6 +121,14 @@ export function createMemoryStores() {
       writer: {
         put: async (recording) => recordings.put(recording),
         delete: async (id) => recordings.delete(id),
+      },
+    },
+    settings: {
+      reader: { get: async () => structuredClone(settings) },
+      writer: {
+        put: async (value) => {
+          settings = structuredClone(value);
+        },
       },
     },
   };

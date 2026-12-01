@@ -1,5 +1,5 @@
 // Адаптер IndexedDB (ADR-0002, ADR-0018) для портів src/ports/storage.js через `idb`.
-// Одна БД — усі структуровані сховища з таблиці «Сховища» в architecture.md, крім `settings` (M8).
+// Одна БД — усі структуровані сховища з таблиці «Сховища» в architecture.md.
 // Поведінку перевіряє той самий контракт, що й адаптер у пам'яті (e2e/storage.spec.js).
 // Ключові поля (`KEY_FIELDS`) перевіряються до запису: інакше IndexedDB мовчки не індексує запис
 // без поля індексу, і той зникає зі списків, а адаптер у пам'яті його показує.
@@ -29,7 +29,14 @@ const MIGRATIONS = [
     // boolean не може бути ключем індексу IndexedDB, тож у сховищі finalized — 0/1 (див. toRow/fromRow).
     recordings.createIndex('finalized', 'finalized');
   },
+  (db) => {
+    // M8 (ADR-0022): один запис налаштувань під ключем SETTINGS_KEY, без keyPath — у Settings немає id.
+    db.createObjectStore('settings');
+  },
 ];
+
+/** Ключ єдиного запису в сховищі `settings`. */
+const SETTINGS_KEY = 'app';
 
 export const DB_VERSION = MIGRATIONS.length;
 
@@ -51,14 +58,31 @@ const toRow = (recording) => ({ ...recording, finalized: recording.finalized ? 1
 const fromRow = (row) => ({ ...row, finalized: row.finalized === 1 });
 
 /**
+ * Що робити, коли БД відкрита в кількох вкладках (ADR-0022, п. 5):
+ * - `onBlocked` — ця вкладка хоче новішу версію, а інша (стара, без обробника `versionchange`) тримає
+ *   з'єднання. Відкриття чекає, доки ту вкладку закриють; щойно її закрито, проміс виконується сам;
+ * - `onVersionChange` — інша вкладка відкриває новішу версію. Це з'єднання вже закрито, щоб не блокувати
+ *   її оновлення, і ця вкладка більше не читає й не пише — лишається попросити перезавантажити сторінку.
+ * @typedef {{ onBlocked?: () => void, onVersionChange?: () => void }} DatabaseEvents
+ */
+
+/**
  * Відкриває (і за потреби створює чи мігрує) БД.
  * @param {string} [name] інша назва — лише для тестів, щоб не чіпати справжніх даних
+ * @param {DatabaseEvents} [events]
  * @returns {Promise<{ stores: import('../../ports/storage.js').RecordStores, close(): void }>}
  */
-export async function openRecordStores(name = DB_NAME) {
+export async function openRecordStores(name = DB_NAME, events = {}) {
   const db = await openDB(name, DB_VERSION, {
     upgrade(database, oldVersion) {
       for (let version = oldVersion; version < DB_VERSION; version += 1) MIGRATIONS[version](database);
+    },
+    blocked() {
+      events.onBlocked?.();
+    },
+    blocking() {
+      db.close();
+      events.onVersionChange?.();
     },
   });
 
@@ -131,6 +155,14 @@ export async function openRecordStores(name = DB_NAME) {
           await db.put('recordings', toRow(recording));
         },
         delete: (id) => db.delete('recordings', id),
+      },
+    },
+    settings: {
+      reader: { get: () => db.get('settings', SETTINGS_KEY) },
+      writer: {
+        put: async (settings) => {
+          await db.put('settings', settings, SETTINGS_KEY);
+        },
       },
     },
   };
