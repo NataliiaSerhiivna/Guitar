@@ -1,0 +1,55 @@
+// Записи застосунку, крім табу (модель — docs/architecture.md, «Модель даних»).
+// Лише типи: їх створює сам застосунок, а не зовнішнє джерело, тож схеми й перевірки немає (ADR-0004).
+// Час — мілісекунди від епохи Unix (як `Date.now()`), щоб записи сортувалися як числа.
+
+/**
+ * Пісня в бібліотеці. `tabId` немає, якщо PDF без табу збережено як вкладення (spec F2).
+ * `sourceFileId` — ім'я файлу оригіналу в OPFS `/sources` (`{sourceHash}.{ext}`).
+ * @typedef {{
+ *   id: string,
+ *   title: string,
+ *   artist: string,
+ *   status: 'learning' | 'learned',
+ *   level: number,
+ *   tabId?: string,
+ *   sourceFileId: string,
+ *   createdAt: number,
+ * }} Song
+ */
+
+/**
+ * Нотатка до фрагмента: діапазон тактів `fromBar…toBar` (номери `Bar.index`) і текст (spec F5).
+ * @typedef {{ id: string, songId: string, fromBar: number, toBar: number, text: string }} FragmentNote
+ */
+
+/**
+ * Метадані аудіозапису. Сам звук — файл `file` в OPFS `/recordings`.
+ * `finalized: false` — запис не завершено (вкладку закрили посеред запису), його відновлюють при запуску (F17).
+ * @typedef {{
+ *   id: string,
+ *   songId: string,
+ *   startedAt: number,
+ *   durationMs: number,
+ *   file: string,
+ *   finalized: boolean,
+ * }} Recording
+ */
+
+/**
+ * Подія журналу занять (ADR-0008): лише додається, не змінюється.
+ * `accuracy` — частка 0…1, `problemBars` — номери тактів.
+ * @typedef {{
+ *   id: string,
+ *   songId: string,
+ *   at: number,
+ *   type: 'attempt-finished',
+ *   bpmPercent: number,
+ *   fromBar: number,
+ *   toBar: number,
+ *   accuracy: number,
+ *   mistakes: number,
+ *   problemBars: number[],
+ * }} SessionEvent
+ */
+
+export {};

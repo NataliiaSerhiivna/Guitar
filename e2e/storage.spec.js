@@ -1,0 +1,111 @@
+// Справжні адаптери сховищ (IndexedDB, OPFS) у Chrome проти того самого контракту,
+// що й адаптери в пам'яті в Node (test/contracts/storage-contract.js, ADR-0018).
+// Модулі імпортуються в сторінці через dev-сервер Vite; кожен випадок — у свіжій БД / папці OPFS.
+import { test, expect } from '@playwright/test';
+import { FILE_CASES, RECORD_CASES } from '../test/contracts/storage-contract.js';
+
+const CONTRACT = '/test/contracts/storage-contract.js';
+const IDB = '/src/adapters/indexeddb/indexeddb-stores.js';
+const OPFS = '/src/adapters/opfs/opfs-file-store.js';
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/');
+});
+
+for (const { name } of RECORD_CASES) {
+  test(`IndexedDB — ${name}`, async ({ page }) => {
+    const failure = await page.evaluate(
+      async ({ caseName, modules }) => {
+        const { RECORD_CASES: cases } = await import(modules.CONTRACT);
+        const { openRecordStores, deleteRecordStores } = await import(modules.IDB);
+        const dbName = `contract-${crypto.randomUUID()}`;
+        const { stores, close } = await openRecordStores(dbName);
+        try {
+          await cases.find((/** @type {{ name: string }} */ c) => c.name === caseName).run(stores);
+          return null;
+        } catch (error) {
+          return String(/** @type {Error} */ (error)?.stack ?? error);
+        } finally {
+          close();
+          await deleteRecordStores(dbName);
+        }
+      },
+      { caseName: name, modules: { CONTRACT, IDB } },
+    );
+    expect(failure).toBeNull();
+  });
+}
+
+for (const { name } of FILE_CASES) {
+  test(`OPFS — ${name}`, async ({ page }) => {
+    const failure = await page.evaluate(
+      async ({ caseName, modules }) => {
+        const { FILE_CASES: cases } = await import(modules.CONTRACT);
+        const { openOpfsFileStore, deleteOpfsFolder } = await import(modules.OPFS);
+        const folder = `contract-${crypto.randomUUID()}`;
+        try {
+          await cases.find((/** @type {{ name: string }} */ c) => c.name === caseName).run(await openOpfsFileStore(folder));
+          return null;
+        } catch (error) {
+          return String(/** @type {Error} */ (error)?.stack ?? error);
+        } finally {
+          await deleteOpfsFolder(folder);
+        }
+      },
+      { caseName: name, modules: { CONTRACT, OPFS } },
+    );
+    expect(failure).toBeNull();
+  });
+}
+
+test('дані лишаються після перезавантаження сторінки; папки OPFS не бачать файлів одна одної', async ({ page }) => {
+  const names = { db: `persist-${Date.now()}`, a: `persist-a-${Date.now()}`, b: `persist-b-${Date.now()}` };
+
+  await page.evaluate(
+    async ({ names, modules }) => {
+      const { openRecordStores } = await import(modules.IDB);
+      const { openOpfsFileStore } = await import(modules.OPFS);
+      const { stores, close } = await openRecordStores(names.db);
+      await stores.songs.writer.put({
+        id: 's1', title: 'Мовчати', artist: '—', status: 'learning', level: 40, sourceFileId: 'aa.pdf', createdAt: 1,
+      });
+      await stores.recordings.writer.put({
+        id: 'r1', songId: 's1', startedAt: 1, durationMs: 0, file: 'r1.webm', finalized: false,
+      });
+      close();
+      const files = await openOpfsFileStore(names.a);
+      await files.writer.append('r1.webm', new Uint8Array([1, 2]));
+      await files.writer.append('r1.webm', new Uint8Array([3]));
+    },
+    { names, modules: { IDB, OPFS } },
+  );
+
+  await page.reload();
+
+  const after = await page.evaluate(
+    async ({ names, modules }) => {
+      const { openRecordStores, deleteRecordStores } = await import(modules.IDB);
+      const { openOpfsFileStore, deleteOpfsFolder } = await import(modules.OPFS);
+      const { stores, close } = await openRecordStores(names.db);
+      const song = await stores.songs.reader.get('s1');
+      const unfinalized = await stores.recordings.reader.listUnfinalized();
+      close();
+      const a = await openOpfsFileStore(names.a);
+      const b = await openOpfsFileStore(names.b);
+      const blob = await a.reader.read('r1.webm');
+      const result = {
+        title: song?.title,
+        unfinalized: unfinalized.map((/** @type {{ id: string, finalized: boolean }} */ r) => [r.id, r.finalized]),
+        bytes: blob ? [...new Uint8Array(await blob.arrayBuffer())] : null,
+        otherFolder: await b.reader.list(),
+      };
+      await deleteRecordStores(names.db);
+      await deleteOpfsFolder(names.a);
+      await deleteOpfsFolder(names.b);
+      return result;
+    },
+    { names, modules: { IDB, OPFS } },
+  );
+
+  expect(after).toEqual({ title: 'Мовчати', unfinalized: [['r1', false]], bytes: [1, 2, 3], otherFolder: [] });
+});

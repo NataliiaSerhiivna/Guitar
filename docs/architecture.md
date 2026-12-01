@@ -30,6 +30,8 @@ flowchart TB
 
 Адаптери під'єднуються до сервісів в одному місці, у точці збирання `src/main.js`: залежності передаються явно (DI через конструктор або фабрику). Для тестів є адаптери в пам'яті.
 
+Порти сховищ (`src/ports/storage.js`) поділено на **читача** й **записувача** — два окремі об'єкти `{ reader, writer }` (ADR-0018). Записувача сховища отримує лише власник із таблиці «Сховища», решта — читача. Однаковість адаптерів у пам'яті і справжніх перевіряє спільний контракт `test/contracts/storage-contract.js`: у Node і в Chrome (Playwright).
+
 ## Модель даних (домен)
 ```
 Song { id, title, artist, status: 'learning'|'learned', level: 1..100, tabId, sourceFileId, createdAt }
@@ -62,7 +64,7 @@ SessionEvent { id, songId, at, type: 'attempt-finished', bpmPercent, fromBar, to
 | Аудіозаписи | OPFS `/recordings/{id}.webm` | файл, дописується частинами | Recorder |
 | Метадані записів | IndexedDB `recordings` | Recording | Record |
 | Журнал занять | IndexedDB `sessions` | SessionEvent, лише додавання | Practice |
-| Налаштування | IndexedDB `settings` | стрій, допуски, A4 | UI (Settings) |
+| Налаштування | IndexedDB `settings` (з'явиться в M8) | стрій, допуски, A4 | UI (Settings) |
 
 ## Потоки даних
 
@@ -115,7 +117,7 @@ sequenceDiagram
 | Vite, vite-plugin-pwa | збирання, офлайн | — |
 | pdfjs-dist 4.10.38 | текст PDF із координатами і векторна графіка (тактові риски, ADR-0014); працює і в Node, тож парсер тестується без браузера | Apache-2.0 |
 | ajv | JSON Schema; імпортується лише в адаптері `AjvTabValidator` (ADR-0012) | — |
-| idb | обгортка IndexedDB | — |
+| idb 8 | обгортка IndexedDB; імпортується лише в `src/adapters/indexeddb/` | ISC (перевірено 2026-12-01) |
 | alphaTab (`@coderline/alphatab` 1.9.0) | читання .gp для еталона M2 (devDependency, лише `tools/`); рендеринг табу — рішення M7 | MPL-2.0 (перевірено 2026-12-01) |
 | власний YIN | розпізнавання висоти звуку | запасний план: `pitchy` — **перевірити наявність і ліцензію** |
 | node:test | тести домену й сервісів | вбудовано в Node 22 |
