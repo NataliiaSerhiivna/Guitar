@@ -1,5 +1,5 @@
 // M10: режим «слухаю» на екрані пісні — курсор «чекає ноту» (spec F6, з M9), кольори нот (F10), підсумок (F11).
-// Справжній сервіс Listen (src/app/listen.js, через Vite) з імітованим мікрофоном: тест сам «грає» ноти кадрами,
+// Справжні сервіси Listen і Practice (M11: спроба → журнал; журнал тут — масив `__journal`) з імітованим мікрофоном: тест сам «грає» ноти кадрами,
 // тож перевіряється весь ланцюг UI → app → domain без аудіо. Таб — публічна фікстура (такти 1–4 The Last of Us),
 // тож тест іде і в CI. Справжній запис через фейковий мікрофон Chrome — e2e/listen-guitar.spec.js.
 // Тіла page.evaluate виконуються в браузері, тому браузерні глобальні імена оголошено явно.
@@ -19,6 +19,7 @@ async function mount(page, { holdStart = false } = {}) {
   await page.evaluate(
     async ({ tab, holdStart }) => {
       const { createListen } = await import('/src/app/listen.js');
+      const { createPractice } = await import('/src/app/practice.js');
       const { LISTEN_TOLERANCES } = await import('/src/domain/listening.js');
       const { midiToHz, noteNameToMidi } = await import('/src/domain/pitch.js');
       /** @type {Set<(e: { hz: number, confidence: number, t: number }) => void>} */
@@ -52,6 +53,15 @@ async function mount(page, { holdStart = false } = {}) {
         },
         listen: createListen({ pitchStream, settings: { get: async () => undefined } }),
       };
+      /** @type {unknown[]} */
+      const journal = [];
+      /** @type {any} */ (window).__journal = journal;
+      /** @type {any} */ (services).practice = createPractice({
+        listen: services.listen,
+        sessions: { append: async (/** @type {unknown} */ e) => void journal.push(e) },
+        clock: { now: () => Date.now() },
+        ids: { newId: () => crypto.randomUUID() },
+      });
       const view = /** @type {any} */ (document.createElement('song-view'));
       view.services = services;
       view.songId = 's';
@@ -115,6 +125,10 @@ test('курсор чекає ноту: влучання — зелене, ку�
   await expect(page.locator('.listen-mistakes')).toHaveText('2 (пропущено 1, зайвих 1)');
   await expect(page.locator('.listen-problem-bars')).toHaveText('2 (2)');
   expect(await activeMics(page)).toBe(0);
+  // M11: спробу записано в журнал (Practice), з тими самими цифрами, що в підсумку.
+  await expect(page.locator('.listen-journal')).toHaveText('Спробу записано в журнал.');
+  const [event] = await page.evaluate(() => /** @type {any} */ (window).__journal);
+  expect(event).toMatchObject({ songId: 's', fromBar: 2, toBar: 2, mistakes: 2, problemBars: [2], bpmPercent: 100 });
 });
 
 test('фрагмент пройдено — мікрофон вимикається сам, підсумок 100 %', async ({ page }) => {
@@ -163,11 +177,11 @@ test('відмова в мікрофоні — повідомлення, кур�
   await mount(page);
   await page.evaluate(() => {
     const view = /** @type {any} */ (document.querySelector('song-view'));
-    const real = view.services.listen;
+    const real = view.services.practice;
     let denied = false;
     view.services = {
       ...view.services,
-      listen: { ...real, start: (/** @type {any[]} */ ...args) => (denied ? real.start(...args) : ((denied = true), Promise.reject(new DOMException('ні', 'NotAllowedError')))) },
+      practice: { listen: (/** @type {any[]} */ ...args) => (denied ? real.listen(...args) : ((denied = true), Promise.reject(new DOMException('ні', 'NotAllowedError')))) },
     };
   });
   await page.getByRole('button', { name: 'Слухаю' }).click();

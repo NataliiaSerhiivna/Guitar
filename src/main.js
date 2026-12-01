@@ -7,7 +7,7 @@ import { DB_NAME, openRecordStores } from './adapters/indexeddb/indexeddb-stores
 import { openOpfsFileStore, RECORDINGS_FOLDER, SOURCES_FOLDER } from './adapters/opfs/opfs-file-store.js';
 import { createPdfTabParser } from './adapters/pdf-tab-parser.js';
 import { createAjvTabValidator } from './adapters/ajv-tab-validator.js';
-import { createRandomIds, createSystemClock, createWebCryptoHasher } from './adapters/system.js';
+import { createIntlCalendar, createRandomIds, createSystemClock, createWebCryptoHasher } from './adapters/system.js';
 import { createWebAudioPitchStream } from './adapters/audio/web-audio-pitch-stream.js';
 import { compose } from './app/compose.js';
 import { mountSections } from './ui/sections.js';
@@ -39,6 +39,7 @@ async function start() {
     pitchStream: createWebAudioPitchStream(),
     hasher: createWebCryptoHasher(),
     clock: createSystemClock(),
+    calendar: createIntlCalendar(),
     ids: createRandomIds(),
   });
   const nav = document.querySelector('nav.sidebar');

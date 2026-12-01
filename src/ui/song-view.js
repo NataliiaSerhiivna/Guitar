@@ -5,6 +5,8 @@
 // (CLAUDE.md, правило 11).
 // Режим «слухаю» (M10, spec F6, F10, F11): фрагмент — виділені такти або весь таб; курсор чекає ноту,
 // ноти фарбуються, після кінця фрагмента чи «Стоп» — підсумок. Мікрофон — лічильник поколінь, як у тюнері.
+// Слухає через Practice (M11, ADR-0026): після зупинки спроба потрапляє в журнал занять, і рядок під підсумком
+// каже, чи записано.
 import { MAX_NOTE_LENGTH } from '../app/manage-songs.js';
 import { h, labeled } from './dom.js';
 import { selectBars } from './tab-view-layout.js';
@@ -26,6 +28,13 @@ const MIC_ERROR_FALLBACK = 'Не вдалося увімкнути мікроф�
 
 /** @param {number | null} x частка 0…1 */
 const percent = (x) => (x === null ? '—' : `${Math.round(100 * x)} %`);
+
+/** Що сталося з журналом після спроби (PracticeResult.journal). */
+const JOURNAL_TEXT = Object.freeze({
+  saved: () => 'Спробу записано в журнал.',
+  empty: () => 'Жодної ноти не почуто — у журнал не записано.',
+  failed: (/** @type {unknown} */ error) => `Спробу не записано в журнал: ${messageOf(error)}`,
+});
 
 /**
  * Позначки для <tab-view> зі стану спроби.
@@ -57,7 +66,7 @@ export class SongView extends HTMLElement {
   generation = 0;
   /** @type {import('../domain/tab-schema.js').Tab | null} */
   tab = null;
-  /** @type {import('../app/listen.js').ListenSession | null} */
+  /** @type {import('../app/practice.js').PracticeSession | null} */
   listening = null;
   /**
    * Номер поточного прослуховування. `stopListening` його збільшує, тож оновлення від старішого
@@ -189,7 +198,7 @@ export class SongView extends HTMLElement {
     if (this.listenStarting) return;
     if (this.listening) return this.stopListening(true);
     if (!this.services || !this.tab) return;
-    const { listen } = this.services;
+    const { listen, practice } = this.services;
     const tab = this.tab;
     const button = /** @type {HTMLButtonElement | null} */ (this.querySelector('.listen-toggle'));
     const alert = /** @type {HTMLElement | null} */ (this.querySelector('.listen-error'));
@@ -207,7 +216,7 @@ export class SongView extends HTMLElement {
     if (summary) summary.hidden = true;
     if (this.view) this.view.practice = practiceMarks(expected, null, false);
     try {
-      const session = await listen.start(tab, range, (progress) => {
+      const session = await practice.listen(this.songId, tab, range, (progress) => {
         if (generation !== this.listenGeneration) return;
         if (this.view) this.view.practice = practiceMarks(expected, progress.attempt, progress.finished);
         this.renderListenStatus(expected, progress.attempt, progress.summary);
@@ -269,16 +278,20 @@ export class SongView extends HTMLElement {
     }
     if (!session) return;
     try {
-      const summary = await session.stop();
-      if (show) this.renderSummary(summary);
+      const result = await session.stop();
+      if (show) this.renderSummary(result.summary, JOURNAL_TEXT[result.journal](result.error));
     } catch (error) {
       const alert = this.querySelector('.listen-error');
       if (alert) alert.textContent = `Мікрофон не вимкнувся як слід: ${messageOf(error)}`;
     }
   }
 
-  /** Підсумок спроби (spec F11). @param {import('../domain/listening.js').Summary} s */
-  renderSummary(s) {
+  /**
+   * Підсумок спроби (spec F11) і чи записано її в журнал (F15).
+   * @param {import('../domain/listening.js').Summary} s
+   * @param {string} journal
+   */
+  renderSummary(s, journal) {
     const panel = /** @type {HTMLElement | null} */ (this.querySelector('.listen-summary'));
     const status = this.querySelector('.listen-status');
     if (!panel) return;
@@ -297,6 +310,7 @@ export class SongView extends HTMLElement {
       ),
       s.completed ? null : h('p', { className: 'muted' }, `Фрагмент не дограно: ще ${s.unplayed} нот(и) — вони знижують точність, але не рахуються помилками.`),
       s.octaveHits ? h('p', { className: 'muted' }, `Зараховано на октаву вище чи нижче: ${s.octaveHits} — мікрофон міг почути обертон замість ноти.`) : null,
+      h('p', { className: 'listen-journal muted', role: 'status' }, journal),
     );
     panel.hidden = false;
     if (status) status.textContent = s.completed ? 'Фрагмент пройдено.' : 'Прослуховування зупинено.';

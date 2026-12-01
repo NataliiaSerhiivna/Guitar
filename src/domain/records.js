@@ -39,12 +39,14 @@
 
 /**
  * Подія журналу занять (ADR-0008): лише додається, не змінюється.
- * `accuracy` — частка 0…1, `problemBars` — номери тактів.
+ * `accuracy` — частка 0…1, `problemBars` — номери тактів, `durationMs` — від старту мікрофона до зупинки,
+ * `bpmPercent` — поки завжди 100: сповільнення відкладено разом із M9 (ADR-0026).
  * @typedef {{
  *   id: string,
  *   songId: string,
  *   at: number,
  *   type: 'attempt-finished',
+ *   durationMs: number,
  *   bpmPercent: number,
  *   fromBar: number,
  *   toBar: number,

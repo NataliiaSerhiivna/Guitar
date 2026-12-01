@@ -29,14 +29,14 @@ test('змінні з tokens.css успадковуються всередині
   expect(color).toBe(rgb(text));
 });
 
-test('бічна навігація: Бібліотека активна (акцент), Тюнер доступний, майбутні розділи неактивні', async ({ page }) => {
+test('бічна навігація: Бібліотека активна (акцент), Тюнер і Журнал доступні, Практика неактивна', async ({ page }) => {
   const nav = page.getByRole('navigation', { name: 'Розділи' });
   const library = nav.getByRole('button', { name: 'Бібліотека' });
   await expect(library).toHaveAttribute('aria-current', 'page');
   await expect(library).toHaveCSS('background-color', rgb(await token(page, '--color-accent')));
-  for (const name of ['Практика', 'Журнал']) await expect(nav.getByRole('button', { name })).toBeDisabled();
-  // Тюнер — перший розділ, що з'явився після бібліотеки (M8).
-  await expect(nav.getByRole('button', { name: 'Тюнер' })).toBeEnabled();
+  await expect(nav.getByRole('button', { name: 'Практика' })).toBeDisabled();
+  // Тюнер — перший розділ, що з'явився після бібліотеки (M8), Журнал — M11.
+  for (const name of ['Тюнер', 'Журнал']) await expect(nav.getByRole('button', { name })).toBeEnabled();
 });
 
 test('фокус з клавіатури видно: кільце кольору --color-focus', async ({ page }) => {

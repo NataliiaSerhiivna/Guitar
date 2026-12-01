@@ -54,6 +54,7 @@ const session = (id, songId, at) => ({
   songId,
   at,
   type: 'attempt-finished',
+  durationMs: 60000,
   bpmPercent: 80,
   fromBar: 1,
   toBar: 4,

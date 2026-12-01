@@ -5,6 +5,8 @@ import { createImportTab } from './import-tab.js';
 import { createListen } from './listen.js';
 import { createManageSongs } from './manage-songs.js';
 import { createManageSettings } from './manage-settings.js';
+import { createPractice } from './practice.js';
+import { createProgress } from './progress.js';
 import { createTuner } from './tuner.js';
 
 /**
@@ -17,6 +19,8 @@ export const FACTORIES = Object.freeze({
   ManageSettings: createManageSettings,
   Tuner: createTuner,
   Listen: createListen,
+  Practice: createPractice,
+  Progress: createProgress,
 });
 
 /**
@@ -28,6 +32,7 @@ export const FACTORIES = Object.freeze({
  *   pitchStream: import('../ports/pitch-stream.js').PitchStream,
  *   hasher: import('../ports/system.js').Hasher,
  *   clock: import('../ports/system.js').Clock,
+ *   calendar: import('../ports/system.js').Calendar,
  *   ids: import('../ports/system.js').IdGenerator,
  * }} Environment
  */
@@ -51,9 +56,19 @@ export function compose(env, factories = FACTORIES) {
   const manageSettings = factories.ManageSettings({ settings: records.settings });
   // Тюнер лише читає налаштування: записувач — у ManageSettings (ADR-0022).
   const tuner = factories.Tuner({ pitchStream: env.pitchStream, settings: records.settings.reader });
-  // «Слухаю» (M10, ADR-0025) нічого не записує: налаштування лише читає. Спробу в журнал запише Practice (M11).
+  // «Слухаю» (M10, ADR-0025) нічого не записує: налаштування лише читає.
   const listen = factories.Listen({ pitchStream: env.pitchStream, settings: records.settings.reader });
-  return { manageSongs, importTab, manageSettings, tuner, listen };
+  // Practice — власник журналу занять: обгортає Listen і записує спробу (M11, ADR-0026).
+  const practice = factories.Practice({ listen, sessions: records.sessions.writer, clock: env.clock, ids: env.ids });
+  // Progress лише читає журнал і пісні: статистика рахується з журналу (ADR-0008). Від Practice — лише
+  // очікування розпочатих записів, щоб не прочитати журнал до запису щойно зупиненої спроби.
+  const progress = factories.Progress({
+    sessions: records.sessions.reader,
+    songs: records.songs.reader,
+    calendar: env.calendar,
+    practice: { settled: () => practice.settled() },
+  });
+  return { manageSongs, importTab, manageSettings, tuner, listen, practice, progress };
 }
 
 /** @typedef {ReturnType<typeof compose>} Services */

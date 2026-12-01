@@ -629,3 +629,77 @@ textarea {
 .listen-summary[hidden] {
   display: none;
 }
+
+/* ---------- Журнал занять (M11) ---------- */
+session-journal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.journal-overall dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+  margin: 0;
+}
+
+.journal-overall dt {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.journal-overall dd {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
+}
+
+.journal-songs {
+  overflow-x: auto;
+}
+
+/* Числа й дати в таблиці не переносяться: «19 хв» в один рядок; переноситься лише назва пісні. */
+.journal-songs td:not(:first-child) {
+  white-space: nowrap;
+}
+
+.journal-days-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.journal-day h3 {
+  margin-block-start: 0;
+}
+
+.journal-entries {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.journal-entries li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  padding-block: var(--space-2);
+  border-block-start: var(--border-width) solid var(--color-border);
+}
+
+.journal-entries li:first-child {
+  border-block-start: 0;
+}
+
+.journal-at,
+.journal-accuracy {
+  font-variant-numeric: tabular-nums;
+}
+
+.journal-song {
+  font-weight: var(--font-weight-medium);
+}

@@ -2,9 +2,10 @@
 // Таблиця «розділ → елемент» (правило 5 CLAUDE.md): новий розділ — новий рядок і кнопка з data-section в index.html.
 import './song-library.js';
 import './tuner-view.js';
+import './session-journal.js';
 
 /** @type {Readonly<Record<string, string>>} */
-const SECTIONS = Object.freeze({ library: 'song-library', tuner: 'tuner-view' });
+const SECTIONS = Object.freeze({ library: 'song-library', tuner: 'tuner-view', journal: 'session-journal' });
 
 /**
  * Під'єднує кнопки навігації з `data-section` і показує перший розділ (бібліотеку).

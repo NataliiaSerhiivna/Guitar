@@ -9,8 +9,8 @@
 flowchart TB
   UI["UI — src/ui<br/>Бібліотека · Імпорт/перевірка · Перегляд табу (власний SVG, ADR-0023) · Практика · Тюнер · Журнал"]
   APP["Сервіси застосунку — src/app<br/>ImportTab · ManageSongs · ManageSettings · Tuner · Listen · Practice · Record · Progress"]
-  DOM["Домен — src/domain (чисті функції)<br/>модель табу + JSON Schema (дані) · інваріанти табу · складність · порівняння нот · підсумок · висота ноти табу + нота↔частота + YIN + тюнер + налаштування"]
-  PORTS["Порти — src/ports<br/>TabSource · TabValidator · SongRepo · TabRepo · NoteRepo · SessionLog<br/>RecordingStore · PitchStream · Recorder · Clock · Hasher · IdGenerator"]
+  DOM["Домен — src/domain (чисті функції)<br/>модель табу + JSON Schema (дані) · інваріанти табу · складність · порівняння нот · підсумок · журнал і статистика · висота ноти табу + нота↔частота + YIN + тюнер + налаштування"]
+  PORTS["Порти — src/ports<br/>TabSource · TabValidator · SongRepo · TabRepo · NoteRepo · SessionLog<br/>RecordingStore · PitchStream · Recorder · Clock · Calendar · Hasher · IdGenerator"]
   AD["Адаптери — src/adapters<br/>PdfTabParser(pdf.js) · AsciiTabParser (не в MVP, M3 пропущено) · AjvTabValidator(ajv) · WebCrypto · IndexedDB · OPFS<br/>WebAudio+AudioWorklet(YIN) · MediaRecorder · AudioContext-метроном"]
   UI --> APP
   APP --> DOM
@@ -43,8 +43,8 @@ Note { string: 1..6, fret?: 0..24, harmonicFret?: 0..48, techniques: Technique[]
 Technique = 'slide'|'hammer'|'pull'|'bend'|'harmonic'|'artificial-harmonic'|'mute'|'parenthesized'   // перелік закритий; parenthesized — нота в дужках, грати не обов'язково (ADR-0015), джерело — src/domain/tab-schema.js
 FragmentNote { id, songId, fromBar, toBar, text }
 Recording    { id, songId, startedAt, durationMs, file, finalized: boolean }
-SessionEvent { id, songId, at, type: 'attempt-finished', bpmPercent, fromBar, toBar,
-               accuracy, mistakes, problemBars[] }
+SessionEvent { id, songId, at, type: 'attempt-finished', durationMs, bpmPercent /* поки 100 */, fromBar, toBar,
+               accuracy, mistakes, problemBars[] }   // ADR-0026
 Settings     { a4: 415..466 /* Гц, 440 */, tuningId: 'standard'|'half-step-down'|'drop-d' }   // один запис (ADR-0022)
 ```
 
@@ -101,9 +101,9 @@ sequenceDiagram
 → domain.match(expected, attempt, midi) → {hit | optional | ringing | extra} і новий стан спроби → UI (курсор, колір)
    expected = domain.expectedSequence(tab, такти) — висоти з domain.notePitch (ADR-0021), такти в порядку на папері (ADR-0024)
 → кінець фрагмента або «Стоп» → domain.summarize → UI (підсумок)
-→ [M11] Practice: SessionLog.append(SessionEvent з підсумку)
+→ Practice (обгортає Listen): stop() → domain.attemptEvent(підсумок, виділені такти, тривалість з Clock) → SessionLog.append (ADR-0026)
 ```
-Listen нічого не записує; два одночасні старти йдуть по черзі. Допуски — `LISTEN_TOLERANCES` у домені, обрані на записі (research/listening.md, ADR-0025).
+Listen нічого не записує; два одночасні старти йдуть по черзі. Журнал пише лише Practice: спробу без жодної почутої ноти не записує, повторні `stop()` — одна подія. Допуски — `LISTEN_TOLERANCES` у домені, обрані на записі (research/listening.md, ADR-0025).
 
 ### 3. Запис
 ```
@@ -121,7 +121,7 @@ Worklet (`src/adapters/audio/pitch-worklet.js`) завантажується ч�
 Кліки плануються за `AudioContext.currentTime` з наперед заданим вікном (ADR-0007).
 
 ### 6. Прогрес
-`SessionLog` → чиста функція підрахунку → статистика по пісні. Окремої таблиці статистики немає (ADR-0008).
+Practice.settled() (дочекатися розпочатих записів) → `SessionLog` + пісні (назви) → Progress → `domain.journalStats(журнал, Calendar.dayOf)` → екран «Журнал»: загалом, по піснях, за днями. Окремої таблиці статистики немає (ADR-0008). Межу доби дає порт Calendar (Intl), тож перехід на літній час її не зсуває (ADR-0026).
 
 ## Зовнішні залежності
 | Залежність | Навіщо | Статус |
