@@ -1,0 +1,156 @@
+// Модель табу і її JSON Schema (ADR-0004, ADR-0009, ADR-0012).
+// Схема — це дані: модуль нічого не імпортує і нічого не перевіряє.
+// Перевіряє адаптер за портом TabValidator (src/ports/tab-validator.js).
+// Схема — стандартний JSON Schema 2020-12 без розширень конкретної бібліотеки.
+
+/**
+ * Прийом гри біля ноти.
+ * - `slide` — sl., `hammer` — H, `pull` — P, `bend` — B;
+ * - `harmonic` — натуральна флажолетна нота (`<12>`);
+ * - `artificial-harmonic` — штучний флажолет (AH);
+ * - `mute` — заглушена нота (X), `ghost` — ледь чутна нота (`(2)`).
+ * @typedef {'slide'|'hammer'|'pull'|'bend'|'harmonic'|'artificial-harmonic'|'mute'|'ghost'} Technique
+ */
+
+/**
+ * Нота: струна 1 — найтонша (E4), 6 — найтовща (E2). Лад 0 — відкрита струна.
+ * - `fret` можна пропустити лише для заглушеної ноти (`mute`): у табі X часто стоїть без ладу.
+ * - `harmonicFret` — лад, над яким торкаються струни для флажолета (`<24>` поруч з AH).
+ *   Звучить висота цього ладу, а не `fret`. Якщо поля немає, висоту визначає `fret`.
+ * @typedef {{ string: number, fret?: number, harmonicFret?: number, techniques: Technique[] }} Note
+ */
+
+/**
+ * Подія — ноти, що звучать одночасно. `index` — позиція в такті з 0.
+ * @typedef {{ index: number, notes: Note[] }} Event
+ */
+
+/**
+ * Такт. `index` — номер такту, як надруковано в табі (з 1). Порожній такт — пауза.
+ * @typedef {{ index: number, events: Event[] }} Bar
+ */
+
+/**
+ * Розібраний таб. `tuning` — висоти струн від 6-ї (найтовщої) до 1-ї, наприклад `['E2','A2','D3','G3','B3','E4']`.
+ * `sourceHash` — SHA-256 оригінального файлу (hex), за ним знаходиться файл в OPFS.
+ * Ритму немає (ADR-0006), тож `tempo` і `timeSignature` — лише довідкові й необов'язкові.
+ * @typedef {{
+ *   id: string,
+ *   schemaVersion: 1,
+ *   sourceHash: string,
+ *   tuning: string[],
+ *   tempo?: number,
+ *   timeSignature?: [number, number],
+ *   bars: Bar[],
+ * }} Tab
+ */
+
+/** Поточна версія схеми. Змінюється разом зі схемою; старі таби мігруються (ADR-0004). */
+export const SCHEMA_VERSION = 1;
+
+/** Значення для `Technique`: одне джерело для схеми й коду. */
+export const TECHNIQUES = Object.freeze([
+  'slide',
+  'hammer',
+  'pull',
+  'bend',
+  'harmonic',
+  'artificial-harmonic',
+  'mute',
+  'ghost',
+]);
+
+export const STRING_COUNT = 6;
+export const MAX_FRET = 24;
+
+/**
+ * Заморожує об'єкт разом з усіма вкладеними, щоб спільну схему ніхто не змінив випадково.
+ * @template T
+ * @param {T} value
+ * @returns {T}
+ */
+function deepFreeze(value) {
+  if (value !== null && typeof value === 'object') {
+    Object.values(value).forEach(deepFreeze);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+/**
+ * JSON Schema моделі `Tab`. JSON-сумісний об'єкт (лише рядки, числа, масиви й об'єкти), заморожений.
+ * Ключові слова `if`/`then` — стандартні з draft-07, розширень конкретної бібліотеки немає.
+ */
+export const TAB_SCHEMA = deepFreeze({
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  title: 'Tab',
+  type: 'object',
+  additionalProperties: false,
+  required: ['id', 'schemaVersion', 'sourceHash', 'tuning', 'bars'],
+  properties: {
+    id: { type: 'string', minLength: 1 },
+    schemaVersion: { const: SCHEMA_VERSION },
+    sourceHash: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+    tuning: {
+      type: 'array',
+      minItems: STRING_COUNT,
+      maxItems: STRING_COUNT,
+      items: { type: 'string', pattern: '^[A-G][#b]?[0-9]$' },
+    },
+    tempo: { type: 'number', exclusiveMinimum: 0, maximum: 500 },
+    timeSignature: {
+      type: 'array',
+      minItems: 2,
+      maxItems: 2,
+      prefixItems: [
+        { type: 'integer', minimum: 1, maximum: 32 },
+        { enum: [1, 2, 4, 8, 16, 32] },
+      ],
+    },
+    bars: { type: 'array', minItems: 1, items: { $ref: '#/$defs/bar' } },
+  },
+  $defs: {
+    bar: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['index', 'events'],
+      properties: {
+        index: { type: 'integer', minimum: 1 },
+        events: { type: 'array', items: { $ref: '#/$defs/event' } },
+      },
+    },
+    event: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['index', 'notes'],
+      properties: {
+        index: { type: 'integer', minimum: 0 },
+        notes: {
+          type: 'array',
+          minItems: 1,
+          maxItems: STRING_COUNT,
+          items: { $ref: '#/$defs/note' },
+        },
+      },
+    },
+    note: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['string', 'techniques'],
+      properties: {
+        string: { type: 'integer', minimum: 1, maximum: STRING_COUNT },
+        fret: { type: 'integer', minimum: 0, maximum: MAX_FRET },
+        harmonicFret: { type: 'integer', minimum: 0, maximum: MAX_FRET },
+        techniques: {
+          type: 'array',
+          uniqueItems: true,
+          items: { enum: [...TECHNIQUES] },
+        },
+      },
+      // Лад обов'язковий для всіх нот, крім заглушених (X без цифри).
+      if: { properties: { techniques: { type: 'array', contains: { const: 'mute' } } } },
+      // `fret: true` лише називає поле поруч із required (опис — у properties вище); так вимагає строгий режим ajv.
+      else: { properties: { fret: true }, required: ['fret'] },
+    },
+  },
+});

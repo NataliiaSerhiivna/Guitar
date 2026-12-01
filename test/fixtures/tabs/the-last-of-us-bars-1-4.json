@@ -1,0 +1,78 @@
+{
+  "id": "the-last-of-us-intro",
+  "schemaVersion": 1,
+  "sourceHash": "a57b1fcd60d5c31e5f26f9b9a27adc92a94883bcd0ccf6da4b1e1479f9ebac25",
+  "tuning": ["E2", "A2", "D3", "G3", "B3", "E4"],
+  "tempo": 110,
+  "timeSignature": [4, 4],
+  "bars": [
+    {
+      "index": 1,
+      "events": [
+        { "index": 0, "notes": [{ "string": 1, "fret": 3, "techniques": [] }, { "string": 6, "fret": 0, "techniques": [] }] },
+        { "index": 1, "notes": [{ "string": 2, "fret": 0, "techniques": [] }] },
+        { "index": 2, "notes": [{ "string": 3, "fret": 0, "techniques": [] }] },
+        { "index": 3, "notes": [{ "string": 1, "fret": 3, "techniques": [] }] },
+        { "index": 4, "notes": [{ "string": 2, "fret": 0, "techniques": [] }] },
+        { "index": 5, "notes": [{ "string": 3, "fret": 0, "techniques": [] }] },
+        { "index": 6, "notes": [{ "string": 1, "fret": 3, "techniques": [] }] },
+        { "index": 7, "notes": [{ "string": 2, "fret": 0, "techniques": [] }] },
+        { "index": 8, "notes": [{ "string": 3, "fret": 0, "techniques": [] }] },
+        { "index": 9, "notes": [{ "string": 1, "fret": 3, "techniques": [] }] },
+        { "index": 10, "notes": [{ "string": 2, "fret": 0, "techniques": [] }] },
+        { "index": 11, "notes": [{ "string": 3, "fret": 0, "techniques": [] }] }
+      ]
+    },
+    {
+      "index": 2,
+      "events": [
+        { "index": 0, "notes": [{ "string": 1, "fret": 7, "techniques": [] }] },
+        { "index": 1, "notes": [{ "string": 2, "fret": 0, "techniques": [] }] },
+        { "index": 2, "notes": [{ "string": 3, "fret": 0, "techniques": [] }] },
+        { "index": 3, "notes": [{ "string": 1, "fret": 7, "techniques": [] }] },
+        { "index": 4, "notes": [{ "string": 2, "fret": 0, "techniques": [] }] },
+        { "index": 5, "notes": [{ "string": 3, "fret": 0, "techniques": [] }] },
+        { "index": 6, "notes": [{ "string": 1, "fret": 7, "techniques": [] }] },
+        { "index": 7, "notes": [{ "string": 2, "fret": 0, "techniques": [] }] },
+        { "index": 8, "notes": [{ "string": 3, "fret": 0, "techniques": [] }] },
+        { "index": 9, "notes": [{ "string": 1, "fret": 7, "techniques": [] }] },
+        { "index": 10, "notes": [{ "string": 2, "fret": 0, "techniques": [] }] },
+        { "index": 11, "notes": [{ "string": 3, "fret": 0, "techniques": [] }] }
+      ]
+    },
+    {
+      "index": 3,
+      "events": [
+        { "index": 0, "notes": [{ "string": 1, "fret": 3, "techniques": [] }, { "string": 6, "fret": 0, "techniques": [] }] },
+        { "index": 1, "notes": [{ "string": 2, "fret": 0, "techniques": [] }] },
+        { "index": 2, "notes": [{ "string": 3, "fret": 0, "techniques": [] }] },
+        { "index": 3, "notes": [{ "string": 1, "fret": 3, "techniques": [] }] },
+        { "index": 4, "notes": [{ "string": 2, "fret": 0, "techniques": [] }] },
+        { "index": 5, "notes": [{ "string": 3, "fret": 0, "techniques": [] }] },
+        { "index": 6, "notes": [{ "string": 1, "fret": 3, "techniques": [] }] },
+        { "index": 7, "notes": [{ "string": 2, "fret": 0, "techniques": [] }] },
+        { "index": 8, "notes": [{ "string": 3, "fret": 0, "techniques": [] }] },
+        { "index": 9, "notes": [{ "string": 1, "fret": 3, "techniques": [] }] },
+        { "index": 10, "notes": [{ "string": 2, "fret": 0, "techniques": [] }] },
+        { "index": 11, "notes": [{ "string": 3, "fret": 0, "techniques": [] }] }
+      ]
+    },
+    {
+      "index": 4,
+      "events": [
+        { "index": 0, "notes": [{ "string": 1, "fret": 7, "techniques": [] }] },
+        { "index": 1, "notes": [{ "string": 2, "fret": 0, "techniques": [] }] },
+        { "index": 2, "notes": [{ "string": 3, "fret": 0, "techniques": [] }] },
+        { "index": 3, "notes": [{ "string": 1, "fret": 7, "techniques": [] }] },
+        { "index": 4, "notes": [{ "string": 2, "fret": 0, "techniques": [] }] },
+        { "index": 5, "notes": [{ "string": 3, "fret": 0, "techniques": [] }] },
+        { "index": 6, "notes": [{ "string": 1, "fret": 7, "techniques": [] }] },
+        { "index": 7, "notes": [{ "string": 2, "fret": 0, "techniques": [] }] },
+        { "index": 8, "notes": [{ "string": 3, "fret": 0, "techniques": [] }] },
+        { "index": 9, "notes": [{ "string": 1, "fret": 7, "techniques": [] }] },
+        { "index": 10, "notes": [{ "string": 2, "fret": 0, "techniques": [] }] },
+        { "index": 11, "notes": [{ "string": 3, "fret": 0, "techniques": [] }] }
+      ]
+    }
+  ]
+}

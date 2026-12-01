@@ -37,8 +37,8 @@ Tab  { id, schemaVersion, sourceHash, tuning: [E2,A2,D3,G3,B3,E4], tempo?: BPM, 
        bars: Bar[] }
 Bar  { index, events: Event[] }
 Event{ index, notes: Note[] }              // одночасні ноти = одна подія
-Note { string: 1..6, fret: 0..24, techniques: Technique[] }   // 1 = найтонша (E4)
-Technique = 'slide'|'hammer'|'pull'|'bend'|'harmonic'|'mute'|'ghost'|...
+Note { string: 1..6, fret?: 0..24, harmonicFret?: 0..24, techniques: Technique[] }   // 1 = найтонша (E4); fret немає лише в X (mute); harmonicFret — <n> біля флажолета
+Technique = 'slide'|'hammer'|'pull'|'bend'|'harmonic'|'artificial-harmonic'|'mute'|'ghost'   // перелік закритий, джерело — src/domain/tab-schema.js
 FragmentNote { id, songId, fromBar, toBar, text }
 Recording    { id, songId, startedAt, durationMs, file, finalized: boolean }
 SessionEvent { id, songId, at, type: 'attempt-finished', bpmPercent, fromBar, toBar,
