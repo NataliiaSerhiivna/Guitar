@@ -9,9 +9,9 @@
 flowchart TB
   UI["UI — src/ui<br/>Бібліотека · Імпорт/перевірка · Практика · Тюнер · Журнал"]
   APP["Сервіси застосунку — src/app<br/>ImportTab · ManageSongs · Practice · Record · Progress"]
-  DOM["Домен — src/domain (чисті функції)<br/>модель табу · складність · порівняння нот · підсумок · нота↔частота"]
-  PORTS["Порти — src/ports<br/>TabSource · SongRepo · TabRepo · NoteRepo · SessionLog<br/>RecordingStore · PitchStream · Recorder · Clock · TabRenderer"]
-  AD["Адаптери — src/adapters<br/>PdfTabParser(pdf.js) · AsciiTabParser · IndexedDB · OPFS<br/>WebAudio+AudioWorklet(YIN) · MediaRecorder · AudioContext-метроном · рендерер"]
+  DOM["Домен — src/domain (чисті функції)<br/>модель табу + JSON Schema (дані) · складність · порівняння нот · підсумок · нота↔частота"]
+  PORTS["Порти — src/ports<br/>TabSource · TabValidator · SongRepo · TabRepo · NoteRepo · SessionLog<br/>RecordingStore · PitchStream · Recorder · Clock · TabRenderer"]
+  AD["Адаптери — src/adapters<br/>PdfTabParser(pdf.js) · AsciiTabParser · AjvTabValidator(ajv) · IndexedDB · OPFS<br/>WebAudio+AudioWorklet(YIN) · MediaRecorder · AudioContext-метроном · рендерер"]
   UI --> APP
   APP --> DOM
   APP --> PORTS
@@ -45,6 +45,12 @@ SessionEvent { id, songId, at, type: 'attempt-finished', bpmPercent, fromBar, to
                accuracy, mistakes, problemBars[] }
 ```
 
+### Схема табу і перевірка (ADR-0012)
+- JSON Schema моделі `Tab` — дані в `src/domain/tab-schema.js`: стандартний JSON Schema, без імпортів і без розширень ajv.
+- Порт `TabValidator.validate(raw) → {ok: true, tab} | {ok: false, errors: {path, message}[]}` повертає всі помилки у власному форматі, а не у форматі ajv.
+- Адаптер `AjvTabValidator` — єдине місце, що імпортує `ajv`. `ImportTab` отримує його через DI в `src/main.js`.
+- Доменні функції приймають лише перевірений `Tab` і повторно його не перевіряють.
+
 ## Сховища
 | Дані | Де | Формат | Єдиний записувач |
 |---|---|---|---|
@@ -65,15 +71,15 @@ sequenceDiagram
   participant U as Користувачка
   participant I as ImportTab
   participant P as PdfTabParser (pdf.js)
-  participant S as Schema (ajv)
+  participant S as TabValidator (порт → AjvTabValidator)
   participant D as Домен
   participant R as Repos/OPFS
   U->>I: обрала PDF
   I->>R: зберегти оригінал (OPFS)
   I->>P: розібрати
   P-->>I: сирий таб (струна за y, порядок за x, такти, техніки, темп)
-  I->>S: перевірити схемою
-  S-->>I: ок / всі помилки разом
+  I->>S: validate(сирий таб) — до будь-якої доменної функції
+  S-->>I: {ok, tab} / {ok: false, errors[]} — всі помилки разом
   I-->>U: екран перевірки (назва, виправлення)
   U->>I: підтвердила
   I->>D: обчислити складність
@@ -107,7 +113,7 @@ sequenceDiagram
 |---|---|---|
 | Vite, vite-plugin-pwa | збирання, офлайн | — |
 | pdfjs-dist | текст PDF із координатами (працює і в Node, тож парсер тестується без браузера) | Apache-2.0 |
-| ajv | JSON Schema | — |
+| ajv | JSON Schema; імпортується лише в адаптері `AjvTabValidator` (ADR-0012) | — |
 | idb | обгортка IndexedDB | — |
 | alphaTab | рендеринг табу; читання .gp для еталона | **перевірити ліцензію** |
 | власний YIN | розпізнавання висоти звуку | запасний план: `pitchy` — **перевірити наявність і ліцензію** |
