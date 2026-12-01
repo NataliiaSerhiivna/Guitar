@@ -5,8 +5,14 @@
 /** @typedef {import('../domain/records.js').Song} Song */
 /** @typedef {Song['status']} SongStatus */
 
-/** Статуси пісні (spec F1). */
-export const SONG_STATUSES = /** @type {readonly SongStatus[]} */ (Object.freeze(['learning', 'learned']));
+/**
+ * Статуси пісні (spec F1) у порядку життєвого шляху: завантажено → вчу зараз → вивчено.
+ * Порядок масиву — порядок у фільтрі й списках вибору.
+ */
+export const SONG_STATUSES = /** @type {readonly SongStatus[]} */ (Object.freeze(['imported', 'learning', 'learned']));
+
+/** Статус щойно імпортованої пісні: вона в бібліотеці, але її ще не вчать. */
+export const NEW_SONG_STATUS = /** @type {SongStatus} */ ('imported');
 
 /** Найдовша назва чи виконавець. */
 export const MAX_TEXT_LENGTH = 200;

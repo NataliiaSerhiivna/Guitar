@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStores } from '../../src/adapters/memory/memory-stores.js';
-import { createManageSongs, selectSongs, songFieldErrors, SongFieldsError } from '../../src/app/manage-songs.js';
+import { createManageSongs, selectSongs, SONG_STATUSES, songFieldErrors, SongFieldsError } from '../../src/app/manage-songs.js';
 
 function setup() {
   const records = createMemoryStores();
@@ -77,7 +77,7 @@ test('findBySourceFile: за іменем оригіналу', async () => {
 const LIBRARY = [
   song({ id: '1', title: 'Мовчати', artist: 'Скофка', status: 'learning', level: 35, createdAt: 3 }),
   song({ id: '2', title: 'Гарно так', artist: 'Антитіла', status: 'learned', level: 60, createdAt: 1 }),
-  song({ id: '3', title: 'Пісня про рушник', artist: '', status: 'learning', createdAt: 2 }),
+  song({ id: '3', title: 'Пісня про рушник', artist: '', status: 'imported', createdAt: 2 }),
   song({ id: '4', title: 'Adam — Повільно', artist: 'Adam', status: 'learned', level: 20, createdAt: 4 }),
 ];
 const ids = (/** @type {{ id: string }[]} */ xs) => xs.map((s) => s.id);
@@ -90,7 +90,8 @@ test('selectSongs: пошук без урахування регістру — �
 
 test('selectSongs: фільтр за статусом', () => {
   assert.deepEqual(ids(selectSongs(LIBRARY, { status: 'learned', sort: 'title' })), ['2', '4']);
-  assert.deepEqual(ids(selectSongs(LIBRARY, { status: 'learning', query: 'п' })), ['3']);
+  assert.deepEqual(ids(selectSongs(LIBRARY, { status: 'imported', query: 'п' })), ['3']);
+  assert.deepEqual(ids(selectSongs(LIBRARY, { status: 'learning' })), ['1']);
 });
 
 test('selectSongs: за рівнем — від легших, вкладення (без рівня) у кінці', () => {
@@ -106,4 +107,12 @@ test('selectSongs: за назвою (колація uk: кирилиця пер
 
 test('selectSongs: невідоме сортування — RangeError', () => {
   assert.throws(() => selectSongs(LIBRARY, { sort: /** @type {any} */ ('random') }), RangeError);
+});
+
+test('статуси в порядку завантажено → вчу зараз → вивчено; «imported» приймається', async () => {
+  assert.deepEqual(SONG_STATUSES, ['imported', 'learning', 'learned']);
+  assert.deepEqual(songFieldErrors({ status: 'imported' }), []);
+  const { manageSongs } = setup();
+  const added = await manageSongs.add({ title: 'A', artist: '', status: 'imported', sourceFileId: 'h.pdf' });
+  assert.equal((await manageSongs.update(added.id, { status: 'learning' })).status, 'learning');
 });

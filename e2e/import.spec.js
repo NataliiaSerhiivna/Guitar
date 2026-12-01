@@ -41,12 +41,14 @@ test.describe('приватні PDF', () => {
     await expect(page.getByRole('heading', { name: 'Перевірка імпорту' })).toBeVisible();
     await expect(page.getByText(/Розпізнано тактів: \d+/)).toBeVisible();
     await expect(page.getByLabel('Назва')).toHaveValue('Мовчати');
+    await expect(page.getByLabel('Статус')).toHaveValue('imported');
     await page.getByLabel('Виконавець').fill('Skofka');
     await page.getByRole('button', { name: 'Зберегти' }).click();
 
     await expect(rows(page)).toHaveCount(1);
     const row = rows(page).first();
     await expect(row).toContainText('Мовчати');
+    await expect(row.getByRole('combobox')).toHaveValue('imported');
     await expect(row.locator('td.level')).toHaveText(/^(100|[1-9]\d?)$/);
 
     await page.reload();

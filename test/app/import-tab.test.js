@@ -67,7 +67,7 @@ test('prepare: таб → чернетка з id = sourceHash, розмір 4/4 
   assert.equal(draft.raw?.sourceHash, HASH);
   assert.equal(draft.barCount, 4);
   assert.deepEqual(draft.errors, []);
-  assert.deepEqual(draft.defaults, { title: 'The-Last-of-Us', artist: '', status: 'learning', timeSignature: [4, 4] });
+  assert.deepEqual(draft.defaults, { title: 'The-Last-of-Us', artist: '', status: 'imported', timeSignature: [4, 4] });
   assert.equal(draft.existing, undefined);
   assert.deepEqual(await sources.reader.list(), []);
   assert.deepEqual(await records.songs.reader.list(), []);
@@ -226,4 +226,13 @@ test('падіння між файлом і табом: лишається ли�
   await assert.rejects(importTab.confirm(draftOf(await importTab.prepare({ name: 'a.pdf', bytes: BYTES })), ANSWERS), /квота/);
   assert.deepEqual(await sources.reader.list(), [`${HASH}.pdf`]);
   assert.deepEqual(await records.songs.reader.list(), []);
+});
+
+test('новий імпорт — статус «завантажено» за замовчуванням, пісня зберігається з ним', async () => {
+  const { importTab } = setup();
+  const draft = draftOf(await importTab.prepare({ name: 'a.pdf', bytes: BYTES }));
+  assert.equal(draft.defaults.status, 'imported');
+  const result = await importTab.confirm(draft, draft.defaults);
+  assert.ok(result.ok);
+  assert.equal(result.song.status, 'imported');
 });

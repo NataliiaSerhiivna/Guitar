@@ -34,7 +34,7 @@ flowchart TB
 
 ## Модель даних (домен)
 ```
-Song { id, title, artist, status: 'learning'|'learned', level?: 1..100, tabId?, sourceFileId, createdAt }   // level і tabId немає у вкладення; id незалежний (ADR-0019)
+Song { id, title, artist, status: 'imported'|'learning'|'learned', level?: 1..100, tabId?, sourceFileId, createdAt }   // level і tabId немає у вкладення; id незалежний (ADR-0019)
 Tab  { id /* = sourceHash, ADR-0019 */, schemaVersion, sourceHash, tuning: [E4,B3,G3,D3,A2,E2] /* tuning[0] — 1-ша струна, ADR-0016 */, tempo?: BPM, capo?: 1..24, timeSignature?: [4,4],
        bars: Bar[] }
 Bar  { index, events: Event[] }

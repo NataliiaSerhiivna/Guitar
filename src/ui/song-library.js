@@ -2,9 +2,9 @@
 // рівень («—» для вкладень). Звідси ж починається імпорт: вибір файлу → екран перевірки (<import-review>).
 // Сервіси передає точка збирання через властивість `services` (UI викликає лише app, ADR-0010).
 import { h, labeled } from './dom.js';
+import { STATUS_LABELS } from './labels.js';
 import './import-review.js';
 
-const STATUS_LABELS = { learning: 'вчу зараз', learned: 'вивчено' };
 const SORT_LABELS = { title: 'за назвою', level: 'за рівнем', added: 'нові першими' };
 
 export class SongLibrary extends HTMLElement {

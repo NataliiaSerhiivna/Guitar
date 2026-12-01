@@ -5,7 +5,7 @@
 // Дані парсера — зовнішні: до домену (складність) лише через TabValidator (ADR-0004).
 import { computeDifficulty, DEFAULT_TIME_SIGNATURE } from '../domain/difficulty.js';
 import { groupErrors, groupWarnings } from './issues.js';
-import { songFieldErrors } from './manage-songs.js';
+import { NEW_SONG_STATUS, songFieldErrors } from './manage-songs.js';
 
 /** @typedef {import('../domain/tab-schema.js').Tab} Tab */
 /** @typedef {import('../domain/records.js').Song} Song */
@@ -105,7 +105,8 @@ export function createImportTab({ sources, validator, tabs, files, hasher, manag
       const defaults = {
         title: song?.title ?? titleFromFileName(name),
         artist: song?.artist ?? '',
-        status: song?.status ?? 'learning',
+        // Новий імпорт — «завантажено»; повторний зберігає статус наявної пісні.
+        status: song?.status ?? NEW_SONG_STATUS,
       };
       const common = { fileName: name, bytes, sourceHash, sourceFileId, existing };
 

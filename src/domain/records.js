@@ -11,7 +11,7 @@
  *   id: string,
  *   title: string,
  *   artist: string,
- *   status: 'learning' | 'learned',
+ *   status: 'imported' | 'learning' | 'learned',
  *   level?: number,
  *   tabId?: string,
  *   sourceFileId: string,

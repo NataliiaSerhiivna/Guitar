@@ -2,10 +2,10 @@
 // Отримує чернетку від ImportTab.prepare і сервіс ImportTab; після збереження шле подію `imported`,
 // після скасування — `cancelled`.
 import { h, labeled } from './dom.js';
+import { STATUS_LABELS } from './labels.js';
 
 /** Знаменники розміру, які приймає схема табу (src/domain/tab-schema.js). */
 const DENOMINATORS = [1, 2, 4, 8, 16, 32];
-const STATUS_LABELS = { learning: 'вчу зараз', learned: 'вивчено' };
 
 /**
  * Група помилок чи попереджень: заголовок із кількістю, приклади під ним.
@@ -72,7 +72,7 @@ export class ImportReview extends HTMLElement {
       const result = await this.importTab.confirm(draft, {
         title: title.value,
         artist: artist.value,
-        status: /** @type {'learning' | 'learned'} */ (status.value),
+        status: /** @type {import('../domain/records.js').Song['status']} */ (status.value),
         timeSignature: draft.kind === 'tab' ? [Number(beats.value), Number(unit.value)] : undefined,
         replace: Boolean(draft.existing),
       });
