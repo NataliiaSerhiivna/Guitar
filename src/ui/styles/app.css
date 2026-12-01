@@ -1,0 +1,425 @@
+/*
+ * Стилі оболонки та екранів M6 (бібліотека, імпорт/перевірка).
+ * Лише var(--…) з tokens.css: жодних кольорів і розмірів тут (ADR-0020, test/architecture/design-tokens.test.js).
+ * Без медіазапитів: у них не можна підставити змінну, тож адаптивність — через flex-wrap.
+ */
+
+/* ---------- Основа ---------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height);
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  line-height: var(--line-height-tight);
+  font-weight: var(--font-weight-bold);
+}
+
+h2 {
+  font-size: var(--font-size-xl);
+}
+
+h3 {
+  font-size: var(--font-size-md);
+}
+
+p {
+  margin: 0;
+}
+
+/* Фокус з клавіатури — одне кільце для всіх елементів, що його отримують. */
+:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* ---------- Оболонка: бічна навігація + вміст ---------- */
+/* Вузьке вікно: вміст переноситься під навігацію (flex-wrap), без медіазапиту. */
+.shell {
+  display: flex;
+  flex-wrap: wrap;
+  min-block-size: var(--shell-min-height);
+}
+
+.sidebar {
+  flex: 1 1 var(--sidebar-width);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-5) var(--space-4);
+  background: var(--color-sidebar);
+  border-inline-end: var(--border-width) solid var(--color-border);
+}
+
+.brand {
+  padding-inline: var(--space-3);
+  font-size: var(--font-size-lg);
+}
+
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.content {
+  flex: 999 1 0;
+  min-inline-size: 60%;
+  padding: var(--space-6);
+}
+
+.content > * {
+  max-inline-size: var(--content-max-width);
+  margin-inline: auto;
+}
+
+/* ---------- Кнопки ---------- */
+.button,
+.pill,
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-block-size: var(--control-height);
+  padding: 0 var(--space-4);
+  border: var(--border-width) solid var(--color-border-control);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font: inherit;
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.button:hover,
+button:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+}
+
+.button.primary,
+button.primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+}
+
+.button.primary:hover,
+button.primary:hover:not(:disabled) {
+  border-color: var(--color-accent-hover);
+  background: var(--color-accent-hover);
+}
+
+button:disabled {
+  border-color: var(--color-border);
+  background: var(--color-disabled-bg);
+  color: var(--color-disabled-text);
+  cursor: not-allowed;
+}
+
+/* Кнопка вибору файлу: <label class="button"> із прихованим <input type=file>.
+   Поле лишається у фокус-порядку, тож кільце фокусу малюємо на мітці. */
+.file-button input {
+  position: absolute;
+  inline-size: var(--visually-hidden-size);
+  block-size: var(--visually-hidden-size);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.file-button:focus-within {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* Пункт навігації — «пігулка» на всю ширину бічної панелі. */
+.pill {
+  inline-size: 100%;
+  justify-content: space-between;
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-text-muted);
+}
+
+.pill:hover:not(:disabled) {
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+}
+
+.pill[aria-current='page'] {
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+}
+
+.pill:disabled {
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-disabled-text);
+}
+
+.soon {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-disabled-bg);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-normal);
+}
+
+/* ---------- Поля ---------- */
+input:not([type='file']),
+select {
+  min-block-size: var(--control-height);
+  padding: 0 var(--space-3);
+  border: var(--border-width) solid var(--color-border-control);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font: inherit;
+  transition: border-color var(--transition-fast);
+}
+
+input:not([type='file']):hover,
+select:hover {
+  border-color: var(--color-text-muted);
+}
+
+input:focus-visible,
+select:focus-visible {
+  border-color: var(--color-focus);
+}
+
+/* Помилка поля: після того як користувачка його змінила (:user-invalid), а не одразу. */
+input:user-invalid,
+select:user-invalid,
+[aria-invalid='true'] {
+  border-color: var(--color-danger-border);
+}
+
+input::placeholder {
+  color: var(--color-text-muted);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.field input,
+.field select {
+  color: var(--color-text);
+  font-size: var(--font-size-md);
+}
+
+fieldset {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+legend {
+  padding: 0 var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+/* ---------- Картки й повідомлення ---------- */
+.card {
+  padding: var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.muted {
+  color: var(--color-text-muted);
+}
+
+.error,
+.warning {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  border: var(--border-width) solid;
+}
+
+.error {
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.warning {
+  border-color: var(--color-warning);
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+/* Порожнє повідомлення (role=alert чекає тексту) не займає місця. */
+.error:empty,
+.warning:empty {
+  display: none;
+}
+
+/* ---------- Бібліотека ---------- */
+song-library {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.toolbar input[type='search'] {
+  flex: 1 1 var(--field-min-width);
+}
+
+.table-card {
+  padding: 0;
+  overflow-x: auto;
+}
+
+table {
+  inline-size: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: var(--space-3) var(--space-5);
+  border-block-end: var(--border-width) solid var(--color-border);
+  text-align: start;
+}
+
+th {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+tbody tr:last-child td {
+  border-block-end: none;
+}
+
+tbody tr[data-song-id]:hover {
+  background: var(--color-surface-raised);
+}
+
+td.level {
+  font-family: var(--font-mono);
+  color: var(--color-accent-strong);
+}
+
+td select {
+  min-block-size: var(--control-height-sm);
+}
+
+td[colspan] {
+  padding-block: var(--space-6);
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+/* ---------- Перевірка імпорту ---------- */
+import-review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+import-review form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-4);
+}
+
+import-review form .field {
+  flex: 1 1 var(--field-min-width);
+}
+
+import-review form .error,
+import-review form .actions {
+  flex: 1 1 100%;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.issues {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.issue {
+  padding: var(--space-2) var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+
+.errors .issue {
+  border-color: var(--color-danger-border);
+}
+
+.errors h3 {
+  color: var(--color-danger);
+}
+
+.warnings h3 {
+  color: var(--color-warning);
+}
+
+.issue summary {
+  cursor: pointer;
+}
+
+.issue ul {
+  margin: var(--space-2) 0;
+  padding-inline-start: var(--space-5);
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}

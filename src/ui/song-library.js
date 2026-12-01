@@ -1,7 +1,7 @@
 // Бібліотека (spec F1, F4): список пісень, пошук, фільтр за статусом, сортування, зміна статусу,
 // рівень («—» для вкладень). Звідси ж починається імпорт: вибір файлу → екран перевірки (<import-review>).
 // Сервіси передає точка збирання через властивість `services` (UI викликає лише app, ADR-0010).
-import { h, labeled } from './dom.js';
+import { h } from './dom.js';
 import { STATUS_LABELS } from './labels.js';
 import './import-review.js';
 
@@ -23,7 +23,9 @@ export class SongLibrary extends HTMLElement {
   showLibrary() {
     if (!this.services) return;
     const { importTab } = this.services;
-    const search = /** @type {HTMLInputElement} */ (h('input', { type: 'search', value: this.query.query, 'aria-label': 'Пошук' }));
+    const search = /** @type {HTMLInputElement} */ (
+      h('input', { type: 'search', value: this.query.query, placeholder: 'Пошук за назвою або виконавцем', 'aria-label': 'Пошук' })
+    );
     search.addEventListener('input', () => this.setQuery({ query: search.value }));
     const status = /** @type {HTMLSelectElement} */ (
       h(
@@ -47,9 +49,20 @@ export class SongLibrary extends HTMLElement {
     });
 
     this.replaceChildren(
-      h('section', { className: 'toolbar' }, labeled('Імпортувати таб', file), search, status, sort),
+      h(
+        'header',
+        { className: 'page-header' },
+        h('h2', {}, 'Бібліотека'),
+        // Поле файлу сховане стилем, клікається мітка-кнопка; фокус з клавіатури лишається на полі.
+        h('label', { className: 'button primary file-button' }, h('span', {}, 'Імпортувати таб'), file),
+      ),
+      h('section', { className: 'card toolbar' }, search, status, sort),
       h('p', { className: 'error', role: 'alert' }),
-      h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Назва'), h('th', {}, 'Виконавець'), h('th', {}, 'Рівень'), h('th', {}, 'Статус'))), h('tbody')),
+      h(
+        'div',
+        { className: 'card table-card' },
+        h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Назва'), h('th', {}, 'Виконавець'), h('th', {}, 'Рівень'), h('th', {}, 'Статус'))), h('tbody')),
+      ),
     );
     return this.refresh();
   }

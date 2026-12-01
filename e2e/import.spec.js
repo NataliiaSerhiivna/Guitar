@@ -48,6 +48,8 @@ test.describe('приватні PDF', () => {
     await fileInput(page).setInputFiles(MOVCHATY);
     await expect(page.getByRole('heading', { name: 'Перевірка імпорту' })).toBeVisible();
     await expect(page.getByText(/Розпізнано тактів: \d+/)).toBeVisible();
+    // П2: відсутні частини екрана (немає дубліката, помилок) не друкуються як текст «null».
+    await expect(page.locator('import-review')).not.toContainText('null');
     await expect(page.getByLabel('Назва')).toHaveValue('Мовчати');
     await expect(page.getByLabel('Статус')).toHaveValue('imported');
     await page.getByLabel('Виконавець').fill('Skofka');

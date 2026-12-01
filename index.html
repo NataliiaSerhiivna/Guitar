@@ -4,11 +4,24 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Гітарний щоденник</title>
+    <!-- Змінні дизайну першими: решта стилів і компоненти беруть значення лише звідти (ADR-0020). -->
+    <link rel="stylesheet" href="/src/ui/styles/tokens.css" />
+    <link rel="stylesheet" href="/src/ui/styles/app.css" />
   </head>
   <body>
-    <main id="app">
-      <h1>Гітарний щоденник</h1>
-    </main>
+    <div class="shell">
+      <nav class="sidebar" aria-label="Розділи">
+        <h1 class="brand">Гітарний щоденник</h1>
+        <!-- Розділи на майбутнє (plan.md, фази C–D) показано неактивними: перемикання з'явиться разом із ними. -->
+        <ul class="nav">
+          <li><button type="button" class="pill" aria-current="page">Бібліотека</button></li>
+          <li><button type="button" class="pill" disabled>Практика <span class="soon">скоро</span></button></li>
+          <li><button type="button" class="pill" disabled>Тюнер <span class="soon">скоро</span></button></li>
+          <li><button type="button" class="pill" disabled>Журнал <span class="soon">скоро</span></button></li>
+        </ul>
+      </nav>
+      <main id="app" class="content"></main>
+    </div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

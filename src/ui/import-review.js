@@ -56,7 +56,9 @@ export class ImportReview extends HTMLElement {
     );
     const message = h('p', { className: 'error', role: 'alert' });
     const blocked = draft.kind === 'tab' && draft.errors.length > 0;
-    const submit = /** @type {HTMLButtonElement} */ (h('button', { type: 'submit', disabled: blocked }, draft.existing ? 'Замінити таб' : 'Зберегти'));
+    const submit = /** @type {HTMLButtonElement} */ (
+      h('button', { type: 'submit', className: 'primary', disabled: blocked }, draft.existing ? 'Замінити таб' : 'Зберегти')
+    );
 
     const form = /** @type {HTMLFormElement} */ (
       h(
@@ -102,21 +104,29 @@ export class ImportReview extends HTMLElement {
       submit.disabled = false;
     });
 
-    this.replaceChildren(
+    // Нативний replaceChildren перетворює null на текст «null», тож відсутні частини відкидаємо (на відміну від h()).
+    const parts = [
       h('h2', {}, 'Перевірка імпорту'),
       draft.existing
         ? h('p', { className: 'warning', role: 'alert' }, `Цей файл уже імпортовано («${draft.existing.title}»). Замінити таб?`)
         : null,
-      h('p', {}, `Файл: ${draft.fileName}`),
-      draft.kind === 'tab'
-        ? h('p', {}, `Розпізнано тактів: ${draft.barCount}`)
-        : h('p', {}, `${draft.message} Файл буде збережено як вкладення, без табу і рівня.`),
+      h(
+        'section',
+        { className: 'card' },
+        h('p', {}, `Файл: ${draft.fileName}`),
+        draft.kind === 'tab'
+          ? h('p', { className: 'muted' }, `Розпізнано тактів: ${draft.barCount}`)
+          : h('p', { className: 'muted' }, `${draft.message} Файл буде збережено як вкладення, без табу і рівня.`),
+      ),
       draft.errors.length
-        ? h('section', { className: 'errors' }, h('h3', {}, 'Помилки (таб не можна зберегти)'), ...draft.errors.map(issueGroup))
+        ? h('section', { className: 'card issues errors' }, h('h3', {}, 'Помилки (таб не можна зберегти)'), ...draft.errors.map(issueGroup))
         : null,
-      draft.warnings.length ? h('section', { className: 'warnings' }, h('h3', {}, 'Попередження'), ...draft.warnings.map(issueGroup)) : null,
-      form,
-    );
+      draft.warnings.length
+        ? h('section', { className: 'card issues warnings' }, h('h3', {}, 'Попередження'), ...draft.warnings.map(issueGroup))
+        : null,
+      h('section', { className: 'card' }, form),
+    ];
+    this.replaceChildren(...parts.filter((part) => part !== null));
   }
 }
 

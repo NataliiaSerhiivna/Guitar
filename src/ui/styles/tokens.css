@@ -1,0 +1,100 @@
+/*
+ * Змінні дизайну (ADR-0020) — ЄДИНЕ місце, де в src/ui є кольори й розміри.
+ * Решта стилів (app.css, стилі компонентів) пишуть лише var(--…); це перевіряє
+ * test/architecture/design-tokens.test.js, а контраст пар «текст/тло» — test/tools/contrast.test.js
+ * (таблицю друкує `node tools/contrast.mjs`).
+ *
+ * Shadow DOM: змінні оголошено на :root, а кастомні властивості успадковуються крізь межу
+ * тіньового дерева. Тож компонент із shadowRoot пише `color: var(--color-text)` у своєму <style>
+ * і нічого не імпортує (перевіряє e2e/style.spec.js).
+ *
+ * Кольори — лише hex: так їх розбирає перевірка контрасту.
+ */
+:root {
+  color-scheme: dark;
+
+  /* Тло й поверхні: від найтемнішого до найсвітлішого. */
+  --color-bg: #131318;
+  --color-sidebar: #1a1a21;
+  --color-surface: #212129;
+  --color-surface-raised: #2b2b35;
+  --color-surface-hover: #34343f;
+  --color-border: #34343f; /* декоративні межі карток */
+  --color-border-control: #757589; /* межі полів: ≥ 3:1 до поверхні (WCAG 1.4.11) */
+
+  /* Текст. */
+  --color-text: #ececf1;
+  --color-text-muted: #a8a8b8;
+
+  /* Акцент: активні пункти навігації й головні кнопки. */
+  --color-accent: #7c3aed;
+  --color-accent-hover: #6d28d9;
+  --color-accent-text: #ffffff; /* текст на акценті */
+  --color-accent-soft: #2d2546; /* тло виділення (наведення на пункт меню, рядок) */
+  --color-accent-strong: #c4b5fd; /* акцент як колір тексту на темному */
+  --color-focus: #c4b5fd; /* кільце фокусу з клавіатури */
+
+  /* Неактивні елементи (WCAG не вимагає контрасту, але текст лишається читабельним). */
+  --color-disabled-bg: #26262e;
+  --color-disabled-text: #7c7c8f;
+
+  /* Стани. */
+  --color-danger: #fca5a5;
+  --color-danger-border: #f87171;
+  --color-danger-soft: #3b1f25;
+  --color-warning: #fcd34d;
+  --color-warning-soft: #3a3019;
+
+  /* Шрифти. */
+  --font-sans: system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --font-size-sm: 0.875rem;
+  --font-size-md: 1rem;
+  --font-size-lg: 1.25rem;
+  --font-size-xl: 1.5rem;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-bold: 650;
+  --line-height: 1.5;
+  --line-height-tight: 1.2;
+
+  /* Відступи: шкала з кроком 4px. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  /* Радіуси. */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  /* Тіні: м'які, на темному тлі майже лише затемнення під карткою. */
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 24px rgb(0 0 0 / 0.25);
+  --shadow-raised: 0 2px 4px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.35);
+
+  /* Розміри елементів. */
+  --border-width: 1px;
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+  --control-height: 40px;
+  --control-height-sm: 32px;
+  --sidebar-width: 240px;
+  --content-max-width: 1100px;
+  --field-min-width: 220px;
+  --shell-min-height: 100vh;
+  --visually-hidden-size: 1px; /* приховане, але фокусоване поле */
+
+  /* Рух. */
+  --transition-fast: 120ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --transition-fast: 0s;
+  }
+}
