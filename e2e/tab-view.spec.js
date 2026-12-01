@@ -115,10 +115,13 @@ test('нотатки: старіша відповідь списку не пер
     pending[0]([]);
     await older;
     const text = view.querySelector('ul.notes').textContent;
-    view.remove();
-    return text;
+    // Не view.remove(): у SongView є власний метод remove(id) — видалення нотатки, він перекриває Element.remove,
+    // тож елемент лишався б на сторінці, а фейковий сервіс без deleteNote давав би необроблену відмову.
+    view.parentNode.removeChild(view);
+    return { text, detached: !document.querySelector('song-view') };
   }, TAB);
-  expect(shown).toContain('новіша');
+  expect(shown.text).toContain('новіша');
+  expect(shown.detached).toBe(true);
 });
 
 test('нотатка до тактів 2–3 зберігається після перезавантаження', async ({ page }) => {
