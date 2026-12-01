@@ -54,7 +54,7 @@ test('такти 1–4 «Мовчати» (приватна фікстура) п
 
 test('штучний флажолет з ладом торкання приймається', () => {
   const raw = sample();
-  raw.bars[0].events[0].notes[1] = { string: 1, fret: 0, harmonicFret: 24, techniques: ['artificial-harmonic'] };
+  raw.bars[0].events[0].notes[0] = { string: 1, fret: 0, harmonicFret: 24, techniques: ['artificial-harmonic'] };
   assert.equal(validator.validate(raw).ok, true);
 });
 
@@ -156,4 +156,29 @@ test('не об’єкт на вході — одна помилка на кор
     const errors = errorsOf(raw);
     assert.deepEqual(errors, [{ path: '', message: "має бути: об'єкт" }], String(raw));
   }
+});
+
+/** Вигаданий таб з усіма прийомами (у тактах 1–4 The Last of Us прийомів немає). */
+const SYNTHETIC = readJson(new URL('../fixtures/tabs/synthetic-techniques.json', import.meta.url));
+
+test('вигаданий таб з усіма 8 прийомами, X без ладу і флажолетом приймається', () => {
+  const result = validator.validate(structuredClone(SYNTHETIC));
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const techniques = new Set(SYNTHETIC.bars.flatMap((/** @type {any} */ b) =>
+    b.events.flatMap((/** @type {any} */ e) => e.notes.flatMap((/** @type {any} */ n) => n.techniques))));
+  assert.equal(techniques.size, 8, 'фікстура покриває всі прийоми');
+});
+
+test('інваріанти (ADR-0013): таб за схемою правильний, але з повтором такту і двома нотами на струні — відмова', () => {
+  const raw = sample();
+  raw.bars[1].index = 1;
+  raw.bars[0].events[0].notes.push({ string: 6, fret: 3, techniques: [] });
+  assert.deepEqual(errorsOf(raw).map((e) => e.path), ['/bars/1/index', '/bars/0/events/0/notes/2/string']);
+});
+
+test('інваріанти перевіряються лише після схеми: при помилках схеми їх не видно (ADR-0013)', () => {
+  const raw = sample();
+  raw.bars[1].index = 1;
+  delete raw.id;
+  assert.deepEqual(errorsOf(raw).map((e) => e.path), ['/id']);
 });

@@ -1,0 +1,30 @@
+{
+  "id": "synthetic-techniques",
+  "schemaVersion": 1,
+  "sourceHash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "tuning": ["E2", "A2", "D3", "G3", "B3", "E4"],
+  "tempo": 90,
+  "timeSignature": [4, 4],
+  "bars": [
+    {
+      "index": 1,
+      "events": [
+        { "index": 0, "notes": [{ "string": 6, "fret": 0, "techniques": [] }, { "string": 4, "fret": 2, "techniques": [] }, { "string": 3, "fret": 2, "techniques": [] }] },
+        { "index": 1, "notes": [{ "string": 5, "techniques": ["mute"] }] },
+        { "index": 2, "notes": [{ "string": 3, "fret": 5, "techniques": ["hammer"] }] },
+        { "index": 3, "notes": [{ "string": 3, "fret": 7, "techniques": ["pull"] }] },
+        { "index": 4, "notes": [{ "string": 2, "fret": 5, "techniques": ["slide"] }] },
+        { "index": 5, "notes": [{ "string": 2, "fret": 7, "techniques": ["bend"] }] }
+      ]
+    },
+    {
+      "index": 2,
+      "events": [
+        { "index": 0, "notes": [{ "string": 1, "fret": 12, "techniques": ["harmonic"] }, { "string": 6, "fret": 0, "techniques": [] }] },
+        { "index": 1, "notes": [{ "string": 1, "fret": 0, "harmonicFret": 24, "techniques": ["artificial-harmonic"] }] },
+        { "index": 2, "notes": [{ "string": 4, "fret": 2, "techniques": ["ghost"] }] },
+        { "index": 3, "notes": [{ "string": 6, "techniques": ["mute"] }, { "string": 5, "techniques": ["mute"] }, { "string": 4, "techniques": ["mute"] }] }
+      ]
+    }
+  ]
+}

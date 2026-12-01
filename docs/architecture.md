@@ -9,7 +9,7 @@
 flowchart TB
   UI["UI — src/ui<br/>Бібліотека · Імпорт/перевірка · Практика · Тюнер · Журнал"]
   APP["Сервіси застосунку — src/app<br/>ImportTab · ManageSongs · Practice · Record · Progress"]
-  DOM["Домен — src/domain (чисті функції)<br/>модель табу + JSON Schema (дані) · складність · порівняння нот · підсумок · нота↔частота"]
+  DOM["Домен — src/domain (чисті функції)<br/>модель табу + JSON Schema (дані) · інваріанти табу · складність · порівняння нот · підсумок · нота↔частота"]
   PORTS["Порти — src/ports<br/>TabSource · TabValidator · SongRepo · TabRepo · NoteRepo · SessionLog<br/>RecordingStore · PitchStream · Recorder · Clock · TabRenderer"]
   AD["Адаптери — src/adapters<br/>PdfTabParser(pdf.js) · AsciiTabParser · AjvTabValidator(ajv) · IndexedDB · OPFS<br/>WebAudio+AudioWorklet(YIN) · MediaRecorder · AudioContext-метроном · рендерер"]
   UI --> APP
@@ -49,6 +49,7 @@ SessionEvent { id, songId, at, type: 'attempt-finished', bpmPercent, fromBar, to
 - JSON Schema моделі `Tab` — дані в `src/domain/tab-schema.js`: стандартний JSON Schema, без імпортів і без розширень ajv.
 - Порт `TabValidator.validate(raw) → {ok: true, tab} | {ok: false, errors: {path, message}[]}` повертає всі помилки у власному форматі, а не у форматі ajv.
 - Адаптер `AjvTabValidator` — єдине місце, що імпортує `ajv`. `ImportTab` отримує його через DI в `src/main.js`.
+- Після схеми адаптер викликає доменну функцію `checkTabInvariants(tab)` (ADR-0013): номери тактів строго зростають, у події не більше однієї ноти на струну. Ці правила стандартний JSON Schema не виражає. Інваріанти перевіряються лише тоді, коли схема пройшла.
 - Доменні функції приймають лише перевірений `Tab` і повторно його не перевіряють.
 
 ## Сховища

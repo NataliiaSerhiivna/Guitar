@@ -1,6 +1,8 @@
 // Адаптер порту TabValidator на ajv (ADR-0012). Єдине місце в коді, що знає про ajv.
+// Після схеми перевіряє інваріанти доменною функцією (ADR-0013).
 import Ajv2020 from 'ajv/dist/2020.js';
 import { TAB_SCHEMA } from '../domain/tab-schema.js';
+import { checkTabInvariants } from '../domain/tab-invariants.js';
 
 /** @typedef {import('../ports/tab-validator.js').TabValidator} TabValidator */
 /** @typedef {import('../ports/tab-validator.js').ValidationError} ValidationError */
@@ -69,6 +71,7 @@ function toValidationErrors(e) {
 
 /**
  * Створює валідатор табу. Схема компілюється один раз.
+ * Два етапи: спершу схема; лише якщо вона пройшла — інваріанти (ADR-0013), бо вони потребують правильної форми.
  * ajv налаштовано так, щоб не змінювати вхід: без приведення типів, значень за замовчуванням і видалення полів.
  * Повертається копія входу: подальші зміни `raw` не зачеплять уже перевірений `Tab`.
  * @returns {TabValidator}
@@ -78,10 +81,12 @@ export function createAjvTabValidator() {
   const check = ajv.compile(TAB_SCHEMA);
   return {
     validate(raw) {
-      if (check(raw)) {
-        return { ok: true, tab: /** @type {import('../domain/tab-schema.js').Tab} */ (structuredClone(raw)) };
+      if (!check(raw)) {
+        return { ok: false, errors: (check.errors ?? []).flatMap(toValidationErrors) };
       }
-      return { ok: false, errors: (check.errors ?? []).flatMap(toValidationErrors) };
+      const tab = /** @type {import('../domain/tab-schema.js').Tab} */ (structuredClone(raw));
+      const violations = checkTabInvariants(tab);
+      return violations.length === 0 ? { ok: true, tab } : { ok: false, errors: violations };
     },
   };
 }
