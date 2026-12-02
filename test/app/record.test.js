@@ -423,3 +423,61 @@ test('список: лише завершені, за днями, найнові
   assert.equal(groups.length, 1);
   assert.equal(groups[0].day, '2026-12-02');
 });
+
+// M13 (ADR-0029): «Оновити» не перезавантажує сторінку посеред запису — чекає `idle`.
+test('busy/idle: запис іде (і поки браузер питає мікрофон) — busy; idle виконується після «Стоп»', async () => {
+  /** @type {() => void} */
+  let allow = () => {};
+  const s = setup({ recorder: fakeRecorder({ gate: new Promise((r) => (allow = () => r(undefined))) }) });
+  assert.equal(s.record.busy(), false);
+  await s.record.idle(); // без запису — одразу
+  const started = s.record.start('song');
+  assert.equal(s.record.busy(), true, 'мікрофон ще не дозволено, але запис уже починається');
+  let idle = false;
+  const waiting = s.record.idle().then(() => void (idle = true));
+  allow();
+  await started;
+  s.recorder.emit('a');
+  await tick();
+  assert.equal(idle, false, 'поки запис іде, idle не виконується');
+  await s.record.stop();
+  await waiting;
+  assert.equal(idle, true);
+  assert.equal(s.record.busy(), false);
+});
+
+test('busy/idle: старт не вдався (мікрофон заборонено) — idle виконується', async () => {
+  const s = setup({ recorder: fakeRecorder({ deny: true }) });
+  const started = s.record.start('song');
+  const waiting = s.record.idle();
+  await assert.rejects(started, { name: 'NotAllowedError' });
+  await waiting;
+  assert.equal(s.record.busy(), false);
+});
+
+test('busyAnywhere/idleAnywhere: запис в іншій вкладці видно за її позначкою; idleAnywhere — після її відпускання', async () => {
+  const locks = createMemoryLocks({ others: [LOCK('other')] });
+  const s = setup({ locks });
+  assert.equal(s.record.busy(), false);
+  assert.equal(await s.record.busyAnywhere(), true);
+  let idle = false;
+  const waiting = s.record.idleAnywhere().then(() => void (idle = true));
+  await tick();
+  assert.equal(idle, false);
+  locks.release(LOCK('other'));
+  await waiting;
+  assert.equal(await s.record.busyAnywhere(), false);
+});
+
+test('busyAnywhere: власний запис теж рахується (і поки браузер питає мікрофон — ще до позначки)', async () => {
+  /** @type {() => void} */
+  let allow = () => {};
+  const s = setup({ recorder: fakeRecorder({ gate: new Promise((r) => (allow = () => r(undefined))) }) });
+  const started = s.record.start('song');
+  assert.equal(await s.record.busyAnywhere(), true);
+  allow();
+  await started;
+  assert.equal(await s.record.busyAnywhere(), true);
+  await s.record.stop();
+  assert.equal(await s.record.busyAnywhere(), false);
+});

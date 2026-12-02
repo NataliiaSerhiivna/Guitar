@@ -30,4 +30,22 @@
  * @typedef {{ warn(message: string, error: unknown): void }} Logger
  */
 
+/**
+ * Захист сховища від очищення браузером (`navigator.storage`, ADR-0001, ADR-0029). `persisted` — чи вже
+ * захищене; `persist` — попросити захист, повертає, чи дано. Браузер вирішує сам (у Chrome — за залученістю
+ * до сайту), без діалогу. Немає API — обидва `false`.
+ * @typedef {{ persisted(): Promise<boolean>, persist(): Promise<boolean> }} StoragePersistence
+ */
+
+/**
+ * Оновлення застосунку (service worker, ADR-0029). `activate` — увімкнути нову версію, що вже завантажилася й чекає;
+ * `reload` — перезавантажити сторінку, щоб вона працювала на новій версії.
+ * @typedef {{ activate(): Promise<void>, reload(): void }} AppUpdater
+ */
+
+/**
+ * Таймер для сервісів (у шарі app немає `setTimeout`, ESLint no-undef): `after(ms)` виконується через `ms` мс.
+ * @typedef {{ after(ms: number): Promise<void> }} Timer
+ */
+
 export {};

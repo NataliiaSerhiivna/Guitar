@@ -57,8 +57,33 @@ export function createWebLocks({ timeoutMs = LOCK_TIMEOUT_MS } = {}) {
       const { held = [] } = await navigator.locks.query();
       return held.some((lock) => lock.name === name);
     },
+    async heldWithPrefix(prefix) {
+      const { held = [] } = await navigator.locks.query();
+      return [...new Set(held.map((lock) => lock.name ?? '').filter((name) => name.startsWith(prefix)))];
+    },
+    // Узяти позначку й одразу відпустити: менеджер замків дасть її, лише коли попередній власник відпустить
+    // (закінчив запис чи закрив вкладку). Ніхто, крім Record, ці імена не бере, тож запису це не заважає.
+    async released(name) {
+      await navigator.locks.request(name, async () => {});
+    },
   };
 }
 
+/** Таймер на `setTimeout` (порт Timer). @returns {import('../ports/system.js').Timer} */
+export const createTimer = () => ({ after: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) });
+
 /** Журнал у консоль браузера (порт Logger). @returns {import('../ports/system.js').Logger} */
 export const createConsoleLogger = () => ({ warn: (message, error) => console.warn(message, error) });
+
+/**
+ * Захист сховища через `navigator.storage` (порт StoragePersistence, ADR-0029). Без API (старий браузер,
+ * не захищений контекст) — `false`: застосунок працює, лише дані не захищені від очищення.
+ * @returns {import('../ports/system.js').StoragePersistence}
+ */
+export function createStoragePersistence() {
+  const storage = navigator.storage;
+  return {
+    persisted: async () => (typeof storage?.persisted === 'function' ? storage.persisted() : false),
+    persist: async () => (typeof storage?.persist === 'function' ? storage.persist() : false),
+  };
+}

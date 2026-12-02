@@ -16,8 +16,10 @@ import { groupByDay, planRecovery, recordingFile, recordingIdOf } from '../domai
 /** Тип звуку для `<audio>`: Recorder пише webm (порт Recorder). */
 const AUDIO_TYPE = 'audio/webm';
 
+/** Спільний початок позначок «запис живий»: за ним видно записи всіх вкладок (ADR-0029). */
+const LOCK_PREFIX = 'guitar-diary:recording:';
 /** Позначка «запис живий» (порт LiveLocks). @param {string} id */
-const lockName = (id) => `guitar-diary:recording:${id}`;
+const lockName = (id) => `${LOCK_PREFIX}${id}`;
 
 /** @param {string} message @param {string} name */
 const domError = (message, name) => Object.assign(new Error(message), { name });
@@ -76,6 +78,20 @@ export function createRecord({ recordings, files, recorder, locks, clock, ids, c
    */
   /** @type {Active | null} */
   let active = null;
+  /** Скільки `start` ще не завершилися: поки браузер питає мікрофон чи пишуться перші метадані, запис уже «йде». */
+  let starting = 0;
+  /** @type {(() => void)[]} */
+  let idleWaiters = [];
+  const busy = () => active !== null || starting > 0;
+  /** @returns {Promise<void>} */
+  const idle = () => (busy() ? new Promise((resolve) => idleWaiters.push(() => resolve(undefined))) : Promise.resolve());
+  /** Запису немає і жоден не починається — будить усіх, хто чекав `idle` (оновлення застосунку, ADR-0029). */
+  function notifyIdle() {
+    if (busy()) return;
+    const waiters = idleWaiters;
+    idleWaiters = [];
+    for (const wake of waiters) wake();
+  }
 
   /**
    * Незавершені записи, які справді мертві: не цієї вкладки, без позначки «живий» і досі незавершені
@@ -123,11 +139,82 @@ export function createRecord({ recordings, files, recorder, locks, clock, ids, c
       // Позначку відпускаємо лише після `finalized: true`: інакше відновлення в іншій вкладці побачило б
       // незавершений запис без позначки й завершило б його саме.
       state.release();
+      notifyIdle();
     }
   }
 
   /** Одна зупинка на запис: і «Стоп», і автостоп отримують той самий результат. @param {Active} state */
   const stopState = (state) => (state.stopping ??= serial(() => finish(state)));
+
+  /**
+   * Сам старт (див. `start`): мікрофон, позначка «живий», метадані, частини.
+   * @param {string} songId
+   * @param {((result: RecordResult) => void) | undefined} onEnded
+   * @returns {Promise<{ id: string, startedAt: number }>}
+   */
+  async function startRecording(songId, onEnded) {
+    const mic = await recorder.open();
+    try {
+      return await serial(async () => {
+        if (active) throw domError('Запис уже йде.', 'InvalidStateError');
+        const id = ids.newId();
+        const release = await locks.hold(lockName(id));
+        /** @type {import('../domain/records.js').Recording} */
+        const base = { id, songId, startedAt: clock.now(), durationMs: 0, file: recordingFile(id), finalized: false };
+        try {
+          await recordings.writer.put(base);
+        } catch (error) {
+          release();
+          throw error;
+        }
+        /** @type {Active} */
+        const state = /** @type {any} */ ({
+          base, micAt: clock.now(), written: 0, savedMs: 0, chain: Promise.resolve(),
+          writeError: undefined, endError: undefined, release, stopping: null, onEnded, endedNotified: false,
+        });
+        /** @param {Blob} chunk */
+        const onChunk = (chunk) => {
+          const at = clock.now();
+          state.chain = state.chain.then(async () => {
+            if (state.writeError) return;
+            try {
+              await files.writer.append(base.file, chunk);
+            } catch (error) {
+              // Далі писати нема куди (місце скінчилося, файл недоступний): зупинити запис зараз, а не
+              // після «Стоп» — інакше мікрофон і лічильник працюють, а звук губиться (`/code-review` M12).
+              state.writeError = error;
+              autoStop(state);
+              return;
+            }
+            state.written += 1;
+            state.savedMs = Math.max(0, at - state.micAt);
+            try {
+              await recordings.writer.put({ ...base, durationMs: state.savedMs });
+            } catch (error) {
+              // Звук у файлі, лише тривалість у метаданих застаріла: «Стоп» чи відновлення її перепише.
+              logger.warn(`Тривалість запису ${id} не оновлено`, error);
+            }
+          });
+        };
+        try {
+          state.session = mic.record(onChunk, (error) => {
+            state.endError ??= error;
+            autoStop(state);
+          });
+        } catch (error) {
+          await recordings.writer.delete(id).catch(() => {});
+          release();
+          throw error;
+        }
+        active = state;
+        return { id, startedAt: base.startedAt };
+      });
+    } catch (error) {
+      // Запис не почався — мікрофон більше не потрібен (почався — його вимкне `stop`).
+      mic.close();
+      throw error;
+    }
+  }
 
   /**
    * Запис скінчився сам (збій дописування, мікрофон від'єднано): той самий «Стоп», а результат — у `onEnded`,
@@ -188,67 +275,45 @@ export function createRecord({ recordings, files, recorder, locks, clock, ids, c
      * @returns {Promise<{ id: string, startedAt: number }>}
      */
     async start(songId, { onEnded } = {}) {
-      const mic = await recorder.open();
+      starting += 1;
       try {
-        return await serial(async () => {
-          if (active) throw domError('Запис уже йде.', 'InvalidStateError');
-          const id = ids.newId();
-          const release = await locks.hold(lockName(id));
-          /** @type {import('../domain/records.js').Recording} */
-          const base = { id, songId, startedAt: clock.now(), durationMs: 0, file: recordingFile(id), finalized: false };
-          try {
-            await recordings.writer.put(base);
-          } catch (error) {
-            release();
-            throw error;
-          }
-          /** @type {Active} */
-          const state = /** @type {any} */ ({
-            base, micAt: clock.now(), written: 0, savedMs: 0, chain: Promise.resolve(),
-            writeError: undefined, endError: undefined, release, stopping: null, onEnded, endedNotified: false,
-          });
-          /** @param {Blob} chunk */
-          const onChunk = (chunk) => {
-            const at = clock.now();
-            state.chain = state.chain.then(async () => {
-              if (state.writeError) return;
-              try {
-                await files.writer.append(base.file, chunk);
-              } catch (error) {
-                // Далі писати нема куди (місце скінчилося, файл недоступний): зупинити запис зараз, а не
-                // після «Стоп» — інакше мікрофон і лічильник працюють, а звук губиться (`/code-review` M12).
-                state.writeError = error;
-                autoStop(state);
-                return;
-              }
-              state.written += 1;
-              state.savedMs = Math.max(0, at - state.micAt);
-              try {
-                await recordings.writer.put({ ...base, durationMs: state.savedMs });
-              } catch (error) {
-                // Звук у файлі, лише тривалість у метаданих застаріла: «Стоп» чи відновлення її перепише.
-                logger.warn(`Тривалість запису ${id} не оновлено`, error);
-              }
-            });
-          };
-          try {
-            state.session = mic.record(onChunk, (error) => {
-              state.endError ??= error;
-              autoStop(state);
-            });
-          } catch (error) {
-            await recordings.writer.delete(id).catch(() => {});
-            release();
-            throw error;
-          }
-          active = state;
-          return { id, startedAt: base.startedAt };
-        });
-      } catch (error) {
-        // Запис не почався — мікрофон більше не потрібен (почався — його вимкне `stop`).
-        mic.close();
-        throw error;
+        return await startRecording(songId, onEnded);
+      } finally {
+        starting -= 1;
+        notifyIdle();
       }
+    },
+
+    /**
+     * Чи йде запис у цій вкладці (або починається: браузер питає мікрофон). Перезавантаження зараз його обірвало б.
+     * @returns {boolean}
+     */
+    busy,
+
+    /**
+     * Проміс, що виконується, коли запису немає і жоден не починається (одразу, якщо так уже є). Після нього
+     * запис може знову почати користувачка — тож хто збирається перезавантажити сторінку, перевіряє `busy` ще раз.
+     * @returns {Promise<void>}
+     */
+    idle,
+
+    /**
+     * Чи йде запис у будь-якій вкладці: тут (`busy`) або в іншій (її позначка «живий» зайнята, ADR-0028).
+     * Нову версію застосунку вмикати не можна, поки так: вона перезавантажить усі вкладки (ADR-0029).
+     * @returns {Promise<boolean>}
+     */
+    async busyAnywhere() {
+      return busy() || (await locks.heldWithPrefix(LOCK_PREFIX)).length > 0;
+    },
+
+    /**
+     * Виконується, коли записи, що йшли на момент виклику (тут і в інших вкладках), скінчилися. Новий запис міг
+     * початися — тож перевіряти `busyAnywhere` знову.
+     * @returns {Promise<void>}
+     */
+    async idleAnywhere() {
+      await idle();
+      for (const name of await locks.heldWithPrefix(LOCK_PREFIX)) await locks.released(name);
     },
 
     /**

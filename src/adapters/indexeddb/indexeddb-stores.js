@@ -62,8 +62,11 @@ const fromRow = (row) => ({ ...row, finalized: row.finalized === 1 });
  * - `onBlocked` — ця вкладка хоче новішу версію, а інша (стара, без обробника `versionchange`) тримає
  *   з'єднання. Відкриття чекає, доки ту вкладку закриють; щойно її закрито, проміс виконується сам;
  * - `onVersionChange` — інша вкладка відкриває новішу версію. Це з'єднання вже закрито, щоб не блокувати
- *   її оновлення, і ця вкладка більше не читає й не пише — лишається попросити перезавантажити сторінку.
- * @typedef {{ onBlocked?: () => void, onVersionChange?: () => void }} DatabaseEvents
+ *   її оновлення, і ця вкладка більше не читає й не пише — лишається попросити перезавантажити сторінку;
+ * - `closeWhenReady` — коли з'єднання можна закрити на `versionchange` (M13, ADR-0029): поки в цій вкладці
+ *   йде запис гри, закриття обірвало б його (Record не записав би `finalized`). До того нова вкладка чекає
+ *   (у неї — `onBlocked`), а ця працює далі. Без нього — закрити одразу.
+ * @typedef {{ onBlocked?: () => void, onVersionChange?: () => void, closeWhenReady?: () => Promise<void> }} DatabaseEvents
  */
 
 /**
@@ -73,6 +76,8 @@ const fromRow = (row) => ({ ...row, finalized: row.finalized === 1 });
  * @returns {Promise<{ stores: import('../../ports/storage.js').RecordStores, close(): void }>}
  */
 export async function openRecordStores(name = DB_NAME, events = {}) {
+  /** Закриття вже заплановано: ще один versionchange (інша вкладка) не дає другого повідомлення. */
+  let closing = false;
   const db = await openDB(name, DB_VERSION, {
     upgrade(database, oldVersion) {
       for (let version = oldVersion; version < DB_VERSION; version += 1) MIGRATIONS[version](database);
@@ -81,8 +86,14 @@ export async function openRecordStores(name = DB_NAME, events = {}) {
       events.onBlocked?.();
     },
     blocking() {
-      db.close();
-      events.onVersionChange?.();
+      if (closing) return;
+      closing = true;
+      const ready = events.closeWhenReady?.() ?? Promise.resolve();
+      // Не дочекалися (збій очікування) — однаково закрити: інакше нова вкладка чекала б вічно.
+      ready.catch(() => {}).then(() => {
+        db.close();
+        events.onVersionChange?.();
+      });
     },
   });
 

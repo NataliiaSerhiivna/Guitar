@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Іконка застосунку (маніфест PWA, ADR-0029): шість струн і лад. Кольори — --color-sidebar і --color-accent з tokens.css. -->
+  <rect width="512" height="512" rx="96" fill="#1a1a21"/>
+  <g stroke="#c4b5fd" stroke-width="10" stroke-linecap="round">
+    <line x1="96" y1="136" x2="416" y2="136"/>
+    <line x1="96" y1="184" x2="416" y2="184"/>
+    <line x1="96" y1="232" x2="416" y2="232"/>
+    <line x1="96" y1="280" x2="416" y2="280"/>
+    <line x1="96" y1="328" x2="416" y2="328"/>
+    <line x1="96" y1="376" x2="416" y2="376"/>
+  </g>
+  <circle cx="256" cy="256" r="44" fill="#7c3aed"/>
+</svg>

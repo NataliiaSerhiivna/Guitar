@@ -9,6 +9,8 @@ import { createMetronome } from './metronome.js';
 import { createPractice } from './practice.js';
 import { createProgress } from './progress.js';
 import { createRecord } from './record.js';
+import { createAppUpdate } from './app-update.js';
+import { createStorageGuard } from './storage-guard.js';
 import { createTuner } from './tuner.js';
 
 /**
@@ -25,6 +27,8 @@ export const FACTORIES = Object.freeze({
   Practice: createPractice,
   Progress: createProgress,
   Record: createRecord,
+  AppUpdate: createAppUpdate,
+  StorageGuard: createStorageGuard,
 });
 
 /**
@@ -43,6 +47,9 @@ export const FACTORIES = Object.freeze({
  *   calendar: import('../ports/system.js').Calendar,
  *   ids: import('../ports/system.js').IdGenerator,
  *   logger: import('../ports/system.js').Logger,
+ *   updater: import('../ports/system.js').AppUpdater,
+ *   persistence: import('../ports/system.js').StoragePersistence,
+ *   timer: import('../ports/system.js').Timer,
  * }} Environment
  */
 
@@ -98,7 +105,21 @@ export function compose(env, factories = FACTORIES) {
     calendar: env.calendar,
     logger: env.logger,
   });
-  return { manageSongs, importTab, manageSettings, tuner, listen, metronome, practice, progress, record };
+  // Оновлення застосунку (M13, ADR-0029) нічого не пише: від Record — лише «чи йде запис» (тут і в інших
+  // вкладках), щоб не перезавантажити сторінку посеред нього.
+  const appUpdate = factories.AppUpdate({
+    record: {
+      busy: () => record.busy(),
+      idle: () => record.idle(),
+      busyAnywhere: () => record.busyAnywhere(),
+      idleAnywhere: () => record.idleAnywhere(),
+    },
+    updater: env.updater,
+    timer: env.timer,
+  });
+  // Захист сховища від очищення (M13): лише просить браузер, жодного сховища застосунку не пише.
+  const storageGuard = factories.StorageGuard({ persistence: env.persistence });
+  return { manageSongs, importTab, manageSettings, tuner, listen, metronome, practice, progress, record, appUpdate, storageGuard };
 }
 
 /** @typedef {ReturnType<typeof compose>} Services */

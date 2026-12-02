@@ -5,6 +5,12 @@
 // віддають index.html, тобто запустили б застосунок.
 /* global indexedDB, window */
 import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+// Запис гри (M13): фейковий мікрофон Chrome без файлу — синтетичний сигнал, як у e2e/recordings.spec.js.
+test.use({ launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] } });
+const TAB = JSON.parse(readFileSync(new URL('../test/fixtures/tabs/the-last-of-us-bars-1-4.json', import.meta.url), 'utf8'));
+const SONG = { id: 'song-tlou', title: 'The Last of Us', artist: 'Santaolalla', status: 'learning', level: 20, tabId: TAB.id, sourceFileId: `${TAB.sourceHash}.pdf`, createdAt: 1 };
 
 const FOREIGN_PAGE = '/__foreign-tab';
 
@@ -78,4 +84,51 @@ test('інша вкладка відкриває новішу версію: ця
   await notice.getByRole('button', { name: 'Перезавантажити' }).click();
   await expect(page.locator('song-library table')).toBeVisible();
   await expect(notice).toHaveCount(0);
+});
+
+test('інша вкладка відкриває новішу версію посеред запису: БД закривається лише після «Стоп», запис завершено (M13)', async ({ context }) => {
+  const page = await context.newPage();
+  await page.goto('/');
+  await page.evaluate(
+    async ({ tab, song }) => {
+      const { openRecordStores } = await import('/src/adapters/indexeddb/indexeddb-stores.js');
+      const { stores, close } = await openRecordStores();
+      await stores.tabs.writer.put(tab);
+      await stores.songs.writer.put(song);
+      close();
+    },
+    { tab: TAB, song: SONG },
+  );
+  await page.reload();
+  await page.locator(`tr[data-song-id="${SONG.id}"]`).getByRole('button', { name: SONG.title }).click();
+  await page.getByRole('button', { name: 'Записати' }).click();
+  await expect(page.locator('.record-status')).toContainText('Іде запис: 0:01', { timeout: 10_000 });
+
+  const newer = await context.newPage();
+  await openForeignTab(newer);
+  // Відкриття версії 3 чекає, доки застосунок закриє з'єднання; не чекаємо його тут.
+  const opened = holdDatabase(newer, 3, false);
+  const notice = page.getByRole('alert').filter({ hasText: 'Застосунок оновився в іншій вкладці' });
+
+  // Запис іде далі, з'єднання не закрито: нова версія ще не відкрилась.
+  await expect(page.locator('.record-status')).toContainText('Іде запис: 0:03', { timeout: 10_000 });
+  await expect(notice).toHaveCount(0);
+  expect(await newer.evaluate(() => 'heldDb' in window)).toBe(false);
+
+  await page.getByRole('button', { name: 'Стоп' }).click();
+  await expect(page.locator('.record-status')).toHaveText(/^Записано 0:0\d\.$/);
+  await opened;
+  await expect(notice).toBeVisible();
+  // Запис завершено до закриття: у новішій БД він `finalized`.
+  const rows = await newer.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const request = /** @type {IDBDatabase} */ (/** @type {any} */ (window).heldDb).transaction('recordings').objectStore('recordings').getAll();
+        request.onsuccess = () => resolve(request.result.map((/** @type {any} */ r) => ({ finalized: r.finalized, durationMs: r.durationMs })));
+        request.onerror = () => reject(request.error);
+      }),
+  );
+  expect(rows).toHaveLength(1);
+  expect(/** @type {any[]} */ (rows)[0].finalized).toBe(1);
+  expect(/** @type {any[]} */ (rows)[0].durationMs).toBeGreaterThanOrEqual(3000);
 });

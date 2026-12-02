@@ -7,6 +7,14 @@ export function createMemoryLocks({ others = [] } = {}) {
   /** @type {Map<string, Promise<void>>} */
   const tails = new Map();
   const held = new Set(others);
+  /** @type {Map<string, (() => void)[]>} */
+  const waiters = new Map();
+  /** @param {string} name */
+  const drop = (name) => {
+    held.delete(name);
+    for (const wake of waiters.get(name) ?? []) wake();
+    waiters.delete(name);
+  };
 
   /** @type {import('../../ports/recorder.js').LiveLocks & { release(name: string): void }} */
   const locks = {
@@ -22,13 +30,16 @@ export function createMemoryLocks({ others = [] } = {}) {
       return () => {
         if (released) return;
         released = true;
-        held.delete(name);
+        drop(name);
         release();
       };
     },
     isHeld: async (name) => held.has(name),
-    /** Інша вкладка закрилася: її позначку відпущено. */
-    release: (name) => void held.delete(name),
+    heldWithPrefix: async (prefix) => [...held].filter((name) => name.startsWith(prefix)),
+    released: (name) =>
+      held.has(name) ? new Promise((resolve) => waiters.set(name, [...(waiters.get(name) ?? []), () => resolve(undefined)])) : Promise.resolve(),
+    /** Інша вкладка закрилася чи закінчила запис: її позначку відпущено. */
+    release: (name) => drop(name),
   };
   return locks;
 }

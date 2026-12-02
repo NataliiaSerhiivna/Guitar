@@ -56,7 +56,7 @@ function environment() {
     validator: { validate: () => ({ ok: /** @type {const} */ (false), errors: [] }) },
     pitchStream: { start: async () => ({ stop: async () => {} }) },
     recorder: { open: async () => ({ record: () => ({ stop: async () => {} }), close: () => {} }) },
-    locks: { hold: async () => () => {}, isHeld: async () => false },
+    locks: { hold: async () => () => {}, isHeld: async () => false, heldWithPrefix: async () => [], released: async () => {} },
     audioClock: { currentTime: () => 0, click: () => {}, resume: async () => {}, silence: () => {} },
     waker: { every: () => () => {} },
     hasher: { sha256: async () => '' },
@@ -64,6 +64,9 @@ function environment() {
     calendar: { dayOf: () => '2026-12-01' },
     ids: { newId: () => 'id' },
     logger: { warn: () => {} },
+    updater: { activate: async () => {}, reload: () => {} },
+    persistence: { persisted: async () => false, persist: async () => false },
+    timer: { after: async () => {} },
   };
 }
 

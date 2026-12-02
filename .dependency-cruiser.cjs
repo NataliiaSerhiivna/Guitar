@@ -59,7 +59,8 @@ module.exports = {
       comment: 'Імпорт, який не розв’язується, — помилка, а не попередження.',
       severity: 'error',
       from: {},
-      to: { couldNotResolve: true },
+      // Виняток — віртуальний модуль vite-plugin-pwa (src/adapters/pwa.js): його створює Vite під час збирання (ADR-0029).
+      to: { couldNotResolve: true, pathNot: '^virtual:pwa-register$' },
     },
   ],
   options: {

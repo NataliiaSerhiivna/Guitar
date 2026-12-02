@@ -7,13 +7,16 @@ import { DB_NAME, openRecordStores } from './adapters/indexeddb/indexeddb-stores
 import { openOpfsFileStore, RECORDINGS_FOLDER, SOURCES_FOLDER } from './adapters/opfs/opfs-file-store.js';
 import { createPdfTabParser } from './adapters/pdf-tab-parser.js';
 import { createAjvTabValidator } from './adapters/ajv-tab-validator.js';
-import { createIntlCalendar, createRandomIds, createSystemClock, createWebCryptoHasher, createWebLocks, createConsoleLogger } from './adapters/system.js';
+import { createIntlCalendar, createRandomIds, createSystemClock, createWebCryptoHasher, createWebLocks, createConsoleLogger, createStoragePersistence, createTimer } from './adapters/system.js';
+import { createServiceWorkerUpdates } from './adapters/pwa.js';
 import { createWebAudioPitchStream } from './adapters/audio/web-audio-pitch-stream.js';
 import { createIntervalWaker, createWebAudioClock } from './adapters/audio/web-audio-metronome.js';
 import { createMediaRecorder } from './adapters/audio/media-recorder.js';
 import { compose } from './app/compose.js';
 import { mountSections } from './ui/sections.js';
 import { showAppNotice } from './ui/app-notice.js';
+import { reloadWhenIdle, showUpdateAvailable } from './ui/update-notice.js';
+import { mountStorageStatus } from './ui/storage-status.js';
 
 /** Тексти для БД, відкритої в кількох вкладках (ADR-0022, п. 5). */
 const TAB_MESSAGES = Object.freeze({
@@ -23,7 +26,11 @@ const TAB_MESSAGES = Object.freeze({
 
 async function start() {
   let hideBlocked = () => {};
+  // Сервісів ще немає, коли БД відкривається; після compose — чекати кінця запису (ADR-0029).
+  /** @type {() => Promise<void>} */
+  let closeWhenReady = async () => {};
   const { stores } = await openRecordStores(DB_NAME, {
+    closeWhenReady: () => closeWhenReady(),
     onBlocked: () => {
       hideBlocked();
       hideBlocked = showAppNotice(TAB_MESSAGES.blocked);
@@ -32,6 +39,7 @@ async function start() {
   });
   // Інші вкладки закрито — відкриття продовжилося, повідомлення більше не потрібне.
   hideBlocked();
+  const sw = createServiceWorkerUpdates();
   const services = compose({
     records: stores,
     files: { sources: await openOpfsFileStore(SOURCES_FOLDER), recordings: await openOpfsFileStore(RECORDINGS_FOLDER) },
@@ -48,12 +56,23 @@ async function start() {
     calendar: createIntlCalendar(),
     ids: createRandomIds(),
     logger: createConsoleLogger(),
+    updater: sw.updater,
+    persistence: createStoragePersistence(),
+    timer: createTimer(),
   });
+  // Інша вкладка відкриває новішу версію БД, а тут іде запис: з'єднання закривається лише після «Стоп».
+  closeWhenReady = () => services.record.idle();
+  // Офлайн і оновлення (M13, ADR-0029): «Оновити» і перезавантаження чекають кінця запису.
+  sw.register({ onNeedRefresh: () => showUpdateAvailable(services.appUpdate), onControlling: () => reloadWhenIdle(services.appUpdate) });
   // Відновлення незавершених записів (F17, ADR-0028). Не чекаємо: списки записів самі стоять за ним у черзі Record.
   services.record.recover().catch((error) => showAppNotice(`Незавершені записи не відновлено: ${error instanceof Error ? error.message : String(error)}`));
   const nav = document.querySelector('nav.sidebar');
   const content = document.getElementById('app');
-  if (nav instanceof HTMLElement && content) mountSections(services, nav, content);
+  if (nav instanceof HTMLElement && content) {
+    mountSections(services, nav, content);
+    // Захист сховища від очищення просимо під час запуску; результат — рядок унизу бічної панелі.
+    mountStorageStatus(services.storageGuard, nav);
+  }
 }
 
 start();

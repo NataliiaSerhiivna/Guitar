@@ -69,6 +69,13 @@ p {
   font-size: var(--font-size-lg);
 }
 
+/* Стан сховища (M13): унизу бічної панелі, тихо. */
+.storage-status {
+  margin: auto 0 0;
+  padding-inline: var(--space-3);
+  font-size: var(--font-size-sm);
+}
+
 .nav {
   display: flex;
   flex-direction: column;
