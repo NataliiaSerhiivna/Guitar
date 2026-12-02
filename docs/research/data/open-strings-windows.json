@@ -1,0 +1,35 @@
+{
+  "source": "test/fixtures/private/audio/open-strings.wav; межі — початки нот з research/pitch.md, розділ 2 (струни зіграно по черзі 1 → 6)",
+  "windows": [
+    {
+      "string": 1,
+      "from": 3,
+      "to": 7
+    },
+    {
+      "string": 2,
+      "from": 7,
+      "to": 11.4
+    },
+    {
+      "string": 3,
+      "from": 11.4,
+      "to": 15.6
+    },
+    {
+      "string": 4,
+      "from": 15.6,
+      "to": 19.4
+    },
+    {
+      "string": 5,
+      "from": 19.4,
+      "to": 22.5
+    },
+    {
+      "string": 6,
+      "from": 22.5,
+      "to": 27
+    }
+  ]
+}

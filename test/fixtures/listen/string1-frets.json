@@ -1,0 +1,215 @@
+{
+  "id": "string1-frets",
+  "schemaVersion": 1,
+  "sourceHash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "tuning": [
+    "E4",
+    "B3",
+    "G3",
+    "D3",
+    "A2",
+    "E2"
+  ],
+  "tempo": 60,
+  "timeSignature": [
+    4,
+    4
+  ],
+  "bars": [
+    {
+      "index": 1,
+      "events": [
+        {
+          "index": 0,
+          "notes": [
+            {
+              "string": 1,
+              "fret": 0,
+              "techniques": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "events": [
+        {
+          "index": 0,
+          "notes": [
+            {
+              "string": 1,
+              "fret": 1,
+              "techniques": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "events": [
+        {
+          "index": 0,
+          "notes": [
+            {
+              "string": 1,
+              "fret": 2,
+              "techniques": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "index": 4,
+      "events": [
+        {
+          "index": 0,
+          "notes": [
+            {
+              "string": 1,
+              "fret": 3,
+              "techniques": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "events": [
+        {
+          "index": 0,
+          "notes": [
+            {
+              "string": 1,
+              "fret": 4,
+              "techniques": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "index": 6,
+      "events": [
+        {
+          "index": 0,
+          "notes": [
+            {
+              "string": 1,
+              "fret": 5,
+              "techniques": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "index": 7,
+      "events": [
+        {
+          "index": 0,
+          "notes": [
+            {
+              "string": 1,
+              "fret": 6,
+              "techniques": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "index": 8,
+      "events": [
+        {
+          "index": 0,
+          "notes": [
+            {
+              "string": 1,
+              "fret": 7,
+              "techniques": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "index": 9,
+      "events": [
+        {
+          "index": 0,
+          "notes": [
+            {
+              "string": 1,
+              "fret": 8,
+              "techniques": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "index": 10,
+      "events": [
+        {
+          "index": 0,
+          "notes": [
+            {
+              "string": 1,
+              "fret": 9,
+              "techniques": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "index": 11,
+      "events": [
+        {
+          "index": 0,
+          "notes": [
+            {
+              "string": 1,
+              "fret": 10,
+              "techniques": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "index": 12,
+      "events": [
+        {
+          "index": 0,
+          "notes": [
+            {
+              "string": 1,
+              "fret": 11,
+              "techniques": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "index": 13,
+      "events": [
+        {
+          "index": 0,
+          "notes": [
+            {
+              "string": 1,
+              "fret": 12,
+              "techniques": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

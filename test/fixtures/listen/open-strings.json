@@ -1,0 +1,110 @@
+{
+  "id": "open-strings",
+  "schemaVersion": 1,
+  "sourceHash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "tuning": [
+    "E4",
+    "B3",
+    "G3",
+    "D3",
+    "A2",
+    "E2"
+  ],
+  "tempo": 60,
+  "timeSignature": [
+    4,
+    4
+  ],
+  "bars": [
+    {
+      "index": 1,
+      "events": [
+        {
+          "index": 0,
+          "notes": [
+            {
+              "string": 1,
+              "fret": 0,
+              "techniques": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "events": [
+        {
+          "index": 0,
+          "notes": [
+            {
+              "string": 2,
+              "fret": 0,
+              "techniques": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "events": [
+        {
+          "index": 0,
+          "notes": [
+            {
+              "string": 3,
+              "fret": 0,
+              "techniques": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "index": 4,
+      "events": [
+        {
+          "index": 0,
+          "notes": [
+            {
+              "string": 4,
+              "fret": 0,
+              "techniques": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "events": [
+        {
+          "index": 0,
+          "notes": [
+            {
+              "string": 5,
+              "fret": 0,
+              "techniques": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "index": 6,
+      "events": [
+        {
+          "index": 0,
+          "notes": [
+            {
+              "string": 6,
+              "fret": 0,
+              "techniques": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
