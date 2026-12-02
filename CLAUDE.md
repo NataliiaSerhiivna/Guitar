@@ -33,3 +33,4 @@
 - `npm test`: тести домену й сервісів (node:test)
 - `npm run test:e2e`: Playwright
 - `npm run check`: ESLint + dependency-cruiser
+- Коміт у PowerShell — лише через файл повідомлення: `git commit -F <файл повідомлення>`. Багаторядкове повідомлення в `-m` чи через `-F -` з here-string PowerShell передає неправильно (у M12 `git commit -F -` сприйняв текст як шлях до файлу).
