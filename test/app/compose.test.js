@@ -1,8 +1,8 @@
 // Тест під'єднання (ADR-0018, plan.md «Знахідки» M5, M6): кожного записувача отримує рівно один сервіс —
 // власник із таблиці «Сховища» в docs/architecture.md. Таблицю тест читає з документа,
 // тож якщо документ і код розійдуться, тест упаде. Ловиться і чужий записувач, і забутий (власник без нього).
-// Записувачі сховищ, чиїх сервісів ще немає (записи, M12), не має отримати ніхто. Журнал (`sessions`) з M11
-// має власника — Practice (ADR-0026): з появою Practice у FACTORIES тест таблиці чекає саме його.
+// Записувачі сховищ, чиїх сервісів ще немає, не має отримати ніхто. Журнал (`sessions`) з M11 має власника —
+// Practice (ADR-0026); обидва сховища записів з M12 — Record (ADR-0028).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -55,12 +55,15 @@ function environment() {
     tabSources: { pdf: { parse: async () => ({ kind: /** @type {const} */ ('unreadable'), message: '' }) } },
     validator: { validate: () => ({ ok: /** @type {const} */ (false), errors: [] }) },
     pitchStream: { start: async () => ({ stop: async () => {} }) },
+    recorder: { open: async () => ({ record: () => ({ stop: async () => {} }), close: () => {} }) },
+    locks: { hold: async () => () => {}, isHeld: async () => false },
     audioClock: { currentTime: () => 0, click: () => {}, resume: async () => {}, silence: () => {} },
     waker: { every: () => () => {} },
     hasher: { sha256: async () => '' },
     clock: { now: () => 0 },
     calendar: { dayOf: () => '2026-12-01' },
     ids: { newId: () => 'id' },
+    logger: { warn: () => {} },
   };
 }
 

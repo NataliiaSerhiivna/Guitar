@@ -114,7 +114,7 @@
  * @typedef {{ put(settings: import('../domain/settings.js').Settings): Promise<void> }} SettingsWriter
  */
 
-// ---- Файли: OPFS, одна папка — одне сховище (`/sources` — ImportTab, `/recordings` — Recorder) ----
+// ---- Файли: OPFS, одна папка — одне сховище (`/sources` — ImportTab, `/recordings` — Record, ADR-0028) ----
 
 /**
  * Ім'я файлу — без `/` і `\`, не `.` чи `..`, не порожнє; інакше `TypeError`.

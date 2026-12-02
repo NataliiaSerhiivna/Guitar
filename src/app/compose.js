@@ -8,6 +8,7 @@ import { createManageSettings } from './manage-settings.js';
 import { createMetronome } from './metronome.js';
 import { createPractice } from './practice.js';
 import { createProgress } from './progress.js';
+import { createRecord } from './record.js';
 import { createTuner } from './tuner.js';
 
 /**
@@ -23,6 +24,7 @@ export const FACTORIES = Object.freeze({
   Metronome: createMetronome,
   Practice: createPractice,
   Progress: createProgress,
+  Record: createRecord,
 });
 
 /**
@@ -32,12 +34,15 @@ export const FACTORIES = Object.freeze({
  *   tabSources: Readonly<Record<string, import('../ports/tab-source.js').TabSource>>,
  *   validator: import('../ports/tab-validator.js').TabValidator,
  *   pitchStream: import('../ports/pitch-stream.js').PitchStream,
+ *   recorder: import('../ports/recorder.js').Recorder,
+ *   locks: import('../ports/recorder.js').LiveLocks,
  *   audioClock: import('../ports/metronome.js').AudioClock,
  *   waker: import('../ports/metronome.js').Waker,
  *   hasher: import('../ports/system.js').Hasher,
  *   clock: import('../ports/system.js').Clock,
  *   calendar: import('../ports/system.js').Calendar,
  *   ids: import('../ports/system.js').IdGenerator,
+ *   logger: import('../ports/system.js').Logger,
  * }} Environment
  */
 
@@ -81,7 +86,19 @@ export function compose(env, factories = FACTORIES) {
     calendar: env.calendar,
     practice: { settled: () => practice.settled() },
   });
-  return { manageSongs, importTab, manageSettings, tuner, listen, metronome, practice, progress };
+  // Record — власник обох сховищ записів: метаданих і папки звуку (M12, ADR-0028). Їхню узгодженість тримає
+  // порядок кроків в одному сервісі, а не домовленість двох.
+  const record = factories.Record({
+    recordings: records.recordings,
+    files: files.recordings,
+    recorder: env.recorder,
+    locks: env.locks,
+    clock: env.clock,
+    ids: env.ids,
+    calendar: env.calendar,
+    logger: env.logger,
+  });
+  return { manageSongs, importTab, manageSettings, tuner, listen, metronome, practice, progress, record };
 }
 
 /** @typedef {ReturnType<typeof compose>} Services */

@@ -738,3 +738,43 @@ session-journal {
 .journal-song {
   font-weight: var(--font-weight-medium);
 }
+
+/* ---------- Записи гри (M12, ADR-0028) ---------- */
+.recordings-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.recordings-card .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.recordings-day h4 {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.recordings-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recordings-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-block-start: var(--border-width) solid var(--color-border);
+}
+
+.recording-duration {
+  font-variant-numeric: tabular-nums;
+}

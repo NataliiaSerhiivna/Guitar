@@ -32,3 +32,33 @@ export function createIntlCalendar(timeZone) {
 
 /** @returns {import('../ports/system.js').IdGenerator} */
 export const createRandomIds = () => ({ newId: () => crypto.randomUUID() });
+
+/** За скільки має взятися позначка «живий», мс: імена унікальні, тож у нормі — одразу (ADR-0028). */
+export const LOCK_TIMEOUT_MS = 5000;
+
+/**
+ * Позначки «запис живий» на Web Locks (M12, ADR-0028). Лише браузер: у Node 22 `navigator.locks` немає,
+ * там — src/adapters/memory/memory-locks.js. Замок тримається, поки не виконано проміс у колбеку `request`,
+ * а браузер відпускає його сам, коли вкладку закрито. Не взявся за `timeoutMs` (сигнал скасовує запит) чи
+ * менеджер замків відмовив — `hold` відхиляється, а не чекає вічно (`/code-review` M12).
+ * @param {{ timeoutMs?: number }} [options]
+ * @returns {import('../ports/recorder.js').LiveLocks}
+ */
+export function createWebLocks({ timeoutMs = LOCK_TIMEOUT_MS } = {}) {
+  return {
+    hold(name) {
+      return new Promise((held, failed) => {
+        navigator.locks
+          .request(name, { signal: AbortSignal.timeout(timeoutMs) }, () => new Promise((release) => held(() => release(undefined))))
+          .catch(failed);
+      });
+    },
+    async isHeld(name) {
+      const { held = [] } = await navigator.locks.query();
+      return held.some((lock) => lock.name === name);
+    },
+  };
+}
+
+/** Журнал у консоль браузера (порт Logger). @returns {import('../ports/system.js').Logger} */
+export const createConsoleLogger = () => ({ warn: (message, error) => console.warn(message, error) });

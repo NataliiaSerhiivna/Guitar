@@ -9,9 +9,9 @@
 flowchart TB
   UI["UI — src/ui<br/>Бібліотека · Імпорт/перевірка · Перегляд табу (власний SVG, ADR-0023) · Практика · Тюнер · Журнал"]
   APP["Сервіси застосунку — src/app<br/>ImportTab · ManageSongs · ManageSettings · Tuner · Listen · Metronome · Practice · Record · Progress"]
-  DOM["Домен — src/domain (чисті функції)<br/>модель табу + JSON Schema (дані) · інваріанти табу · складність · порівняння нот · підсумок · метроном (сітка кліків, темп проходу) · журнал і статистика · висота ноти табу + нота↔частота + YIN + тюнер + налаштування"]
-  PORTS["Порти — src/ports<br/>TabSource · TabValidator · SongRepo · TabRepo · NoteRepo · SessionLog<br/>RecordingStore · PitchStream · Recorder · Clock · Calendar · Hasher · IdGenerator · AudioClock · Waker"]
-  AD["Адаптери — src/adapters<br/>PdfTabParser(pdf.js) · AsciiTabParser (не в MVP, M3 пропущено) · AjvTabValidator(ajv) · WebCrypto · IndexedDB · OPFS<br/>WebAudio+AudioWorklet(YIN) · MediaRecorder · AudioContext-метроном (AudioClock) · setInterval (Waker)"]
+  DOM["Домен — src/domain (чисті функції)<br/>модель табу + JSON Schema (дані) · інваріанти табу · складність · порівняння нот · підсумок · метроном (сітка кліків, темп проходу) · журнал і статистика · записи (план відновлення, список за днями) · висота ноти табу + нота↔частота + YIN + тюнер + налаштування"]
+  PORTS["Порти — src/ports<br/>TabSource · TabValidator · SongRepo · TabRepo · NoteRepo · SessionLog<br/>RecordingStore · PitchStream · Recorder · LiveLocks · Logger · Clock · Calendar · Hasher · IdGenerator · AudioClock · Waker"]
+  AD["Адаптери — src/adapters<br/>PdfTabParser(pdf.js) · AsciiTabParser (не в MVP, M3 пропущено) · AjvTabValidator(ajv) · WebCrypto · IndexedDB · OPFS<br/>WebAudio+AudioWorklet(YIN) · MediaRecorder · Web Locks (LiveLocks) · AudioContext-метроном (AudioClock) · setInterval (Waker)"]
   UI --> APP
   APP --> DOM
   APP --> PORTS
@@ -42,7 +42,7 @@ Event{ index, notes: Note[] }              // одночасні ноти = од
 Note { string: 1..6, fret?: 0..24, harmonicFret?: 0..48, techniques: Technique[] }   // 1 = найтонша (E4); fret немає лише в X (mute); harmonicFret — <n> біля флажолета
 Technique = 'slide'|'hammer'|'pull'|'bend'|'harmonic'|'artificial-harmonic'|'mute'|'parenthesized'   // перелік закритий; parenthesized — нота в дужках, грати не обов'язково (ADR-0015), джерело — src/domain/tab-schema.js
 FragmentNote { id, songId, fromBar, toBar, text }
-Recording    { id, songId, startedAt, durationMs, file, finalized: boolean }
+Recording    { id, songId, startedAt, durationMs, file, finalized: boolean, recovered?: true }   // durationMs оновлюється з кожною частиною; recovered — завершено відновленням (ADR-0028)
 SessionEvent { id, songId, at, type: 'attempt-finished', durationMs, bpmPercent: 50..100 | null /* темп проходу; null — без метронома; події до M9 — 100 (ADR-0027) */, fromBar, toBar,
                accuracy, mistakes, problemBars[] }   // ADR-0026
 Settings     { a4: 415..466 /* Гц, 440 */, tuningId: 'standard'|'half-step-down'|'drop-d' }   // один запис (ADR-0022)
@@ -62,7 +62,7 @@ Settings     { a4: 415..466 /* Гц, 440 */, tuningId: 'standard'|'half-step-dow
 | Розібрані таби | IndexedDB `tabs` | JSON + `schemaVersion` + `sourceHash` | ImportTab |
 | Пісні | IndexedDB `songs` | об'єкт | ManageSongs |
 | Нотатки | IndexedDB `notes` | FragmentNote | ManageSongs |
-| Аудіозаписи | OPFS `/recordings/{id}.webm` | файл, дописується частинами | Recorder |
+| Аудіозаписи | OPFS `/recordings/{id}.webm` | файл, дописується частинами | Record |
 | Метадані записів | IndexedDB `recordings` | Recording | Record |
 | Журнал занять | IndexedDB `sessions` | SessionEvent, лише додавання | Practice |
 | Налаштування | IndexedDB `settings` | один запис: A4, стрій тюнера (ADR-0022); допуски «слухаю» — не тут, а константи домену (ADR-0025) | ManageSettings |
@@ -111,9 +111,15 @@ Listen нічого не записує; два одночасні старти 
 
 ### 3. Запис
 ```
-Мікрофон → MediaRecorder(timeslice 1 с) → дописування в OPFS → «Стоп» → recordings.finalized = true
-Запуск застосунку → знайти finalized=false → відновити зі збережених частин
+Старт: дозвіл на мікрофон (до черги) → Web Lock «живий» → recordings {finalized: false} → MediaRecorder(timeslice 1 с)
+Кожна частина: OPFS append(/recordings/{id}.webm) → recordings.durationMs (збій — лише в журнал)
+Збій append / мікрофон від'єднано → той самий «Стоп» (автостоп) → onEnded → UI показує причину
+«Стоп»: остання частина → recordings.finalized = true → відпустити Web Lock
+Запуск застосунку: файли OPFS → незавершені метадані → пропустити живі (Web Lock зайнятий) → domain.planRecovery
+   → з непорожнім файлом: finalized = true, recovered = true · без файлу чи з порожнім: видалити метадані й файл · файл без метаданих: видалити
+Видалення: метадані → файл
 ```
+Обидва сховища пише лише Record (ADR-0028): узгодженість OPFS ↔ IndexedDB тримає порядок кроків в одному сервісі. Старт, зупинка, відновлення, видалення й список — однією чергою; частини одного запису — своїм ланцюжком. Ціна дописування на довгому записі — research/recording.md.
 
 ### 4. Тюнер
 Той самий PitchStream → Tuner (стрій і A4 читає з `settings`) → domain.tunerReading: найближча струна, відхилення в центах → UI.

@@ -24,4 +24,10 @@
  * @typedef {{ dayOf(at: number): string }} Calendar
  */
 
+/**
+ * Журнал для збоїв, які не зупиняють роботу і не показуються користувачці (наприклад, не оновилася тривалість
+ * запису, а звук пишеться далі). Шар app не має `console` (ESLint no-undef), тому — через порт.
+ * @typedef {{ warn(message: string, error: unknown): void }} Logger
+ */
+
 export {};

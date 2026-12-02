@@ -9,11 +9,13 @@
 // каже, чи записано.
 // Метроном і зациклення (M9, ADR-0007, ADR-0027): темп — базовий з табу × 50–100 %; метроном — орієнтир,
 // темп гри не перевіряється (ADR-0006). «Повторювати фрагмент» — кожен прохід окремою спробою в журналі.
+// Записи гри (M12, ADR-0028) — окремий компонент <song-recordings> унизу екрана, і для вкладення без табу теж.
 import { MAX_NOTE_LENGTH } from '../app/manage-songs.js';
 import { TEMPO_PERCENTS } from '../app/metronome.js';
 import { h, labeled } from './dom.js';
 import { selectBars } from './tab-view-layout.js';
 import './tab-view.js';
+import './song-recordings.js';
 
 /** @param {{ fromBar: number, toBar: number }} n */
 const barsText = (n) => (n.fromBar === n.toBar ? `Такт ${n.fromBar}` : `Такти ${n.fromBar}–${n.toBar}`);
@@ -111,7 +113,7 @@ export class SongView extends HTMLElement {
     this.notes = notes;
     this.tab = tab;
     if (!tab) {
-      this.replaceChildren(this.header(song), h('p', { className: 'card muted' }, 'Табу немає: цей PDF збережено як вкладення (без тактів).'));
+      this.replaceChildren(this.header(song), h('p', { className: 'card muted' }, 'Табу немає: цей PDF збережено як вкладення (без тактів).'), this.recordingsPanel());
       return;
     }
     const view = /** @type {import('./tab-view.js').TabView} */ (document.createElement('tab-view'));
@@ -156,6 +158,7 @@ export class SongView extends HTMLElement {
       ),
       h('section', { className: 'card tab-card' }, view),
       h('section', { className: 'card notes-card' }, h('h3', {}, 'Нотатки'), form, h('ul', { className: 'notes' })),
+      this.recordingsPanel(),
     );
     this.renderNotes();
     this.select(null);
@@ -216,6 +219,15 @@ export class SongView extends HTMLElement {
       h('p', { className: 'muted metronome-note' }, 'Метроном — орієнтир: темп гри не перевіряється, лише ноти. Темп спроби записується в журнал, якщо метроном грав увесь прохід.'),
       error,
     );
+  }
+
+  /** Записи гри до пісні (M12). Тести екрана без записів (M7, M10) передають сервіси без Record. */
+  recordingsPanel() {
+    if (!this.services?.record) return null;
+    const panel = /** @type {import('./song-recordings.js').SongRecordings} */ (document.createElement('song-recordings'));
+    panel.services = this.services;
+    panel.songId = this.songId;
+    return panel;
   }
 
   /** @param {import('../domain/records.js').Song | null} song */

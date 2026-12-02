@@ -1,5 +1,5 @@
 // Адаптер OPFS (ADR-0002, ADR-0018) для порту файлів src/ports/storage.js.
-// Одна папка OPFS — одне сховище з одним записувачем: `/sources` (ImportTab), `/recordings` (Recorder).
+// Одна папка OPFS — одне сховище з одним записувачем: `/sources` (ImportTab), `/recordings` (Record, ADR-0028).
 // Працює в головному потоці через асинхронний API (createWritable); синхронний доступ потрібен лише у worker.
 import { assertFileName, toBlob } from '../storage-rules.js';
 
