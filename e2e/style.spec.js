@@ -29,13 +29,14 @@ test('змінні з tokens.css успадковуються всередині
   expect(color).toBe(rgb(text));
 });
 
-test('бічна навігація: Бібліотека активна (акцент), Тюнер і Журнал доступні, Практика неактивна', async ({ page }) => {
+test('бічна навігація: Бібліотека активна (акцент), Тюнер і Журнал доступні, неактивних заглушок немає', async ({ page }) => {
   const nav = page.getByRole('navigation', { name: 'Розділи' });
   const library = nav.getByRole('button', { name: 'Бібліотека' });
   await expect(library).toHaveAttribute('aria-current', 'page');
   await expect(library).toHaveCSS('background-color', rgb(await token(page, '--color-accent')));
-  await expect(nav.getByRole('button', { name: 'Практика' })).toBeDisabled();
-  // Тюнер — перший розділ, що з'явився після бібліотеки (M8), Журнал — M11.
+  // Тюнер — перший розділ, що з'явився після бібліотеки (M8), Журнал — M11. Практика — в екрані пісні,
+  // заглушку «Практика — скоро» з П2 прибрано: кожна кнопка розділу робоча.
+  await expect(nav.getByRole('button')).toHaveText(['Бібліотека', 'Тюнер', 'Журнал']);
   for (const name of ['Тюнер', 'Журнал']) await expect(nav.getByRole('button', { name })).toBeEnabled();
 });
 

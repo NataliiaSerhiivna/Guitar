@@ -180,20 +180,6 @@ button:disabled {
   color: var(--color-accent-text);
 }
 
-.pill:disabled {
-  border-color: transparent;
-  background: transparent;
-  color: var(--color-disabled-text);
-}
-
-.soon {
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-pill);
-  background: var(--color-disabled-bg);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-normal);
-}
-
 /* ---------- Поля ---------- */
 input:not([type='file']),
 select,

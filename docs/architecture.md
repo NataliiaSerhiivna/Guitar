@@ -7,7 +7,7 @@
 
 ```mermaid
 flowchart TB
-  UI["UI — src/ui<br/>Бібліотека · Імпорт/перевірка · Перегляд табу (власний SVG, ADR-0023) · Практика · Тюнер · Журнал"]
+  UI["UI — src/ui<br/>Бібліотека · Імпорт/перевірка · Перегляд табу (власний SVG, ADR-0023) · Практика (в екрані пісні) · Тюнер · Журнал"]
   APP["Сервіси застосунку — src/app<br/>ImportTab · ManageSongs · ManageSettings · Tuner · Listen · Metronome · Practice · Record · Progress · AppUpdate · StorageGuard"]
   DOM["Домен — src/domain (чисті функції)<br/>модель табу + JSON Schema (дані) · інваріанти табу · складність · порівняння нот · підсумок · метроном (сітка кліків, темп проходу) · журнал і статистика · записи (план відновлення, список за днями) · висота ноти табу + нота↔частота + YIN + тюнер + налаштування"]
   PORTS["Порти — src/ports<br/>TabSource · TabValidator · сховища: читач і записувач для Tab · Song · Note · SessionLog · Recording · Settings, FileStore (ADR-0018)<br/>PitchStream · Recorder · LiveLocks · AudioClock · Waker · Logger · Clock · Calendar · Hasher · IdGenerator · Timer · AppUpdater · StoragePersistence"]
