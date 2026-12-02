@@ -1,7 +1,9 @@
 // Екран перевірки імпорту (spec F2): назва, виконавець, статус, розмір такту, згруповані помилки й попередження.
 // Отримує чернетку від ImportTab.prepare і сервіс ImportTab; після збереження шле подію `imported`,
 // після скасування — `cancelled`.
-import { h, labeled } from './dom.js';
+import { MAX_TEXT_LENGTH } from '../app/manage-songs.js';
+import { fill, h, labeled } from './dom.js';
+import { messageOf } from './errors.js';
 import { STATUS_LABELS } from './labels.js';
 
 /** Знаменники розміру, які приймає схема табу (src/domain/tab-schema.js). */
@@ -44,8 +46,8 @@ export class ImportReview extends HTMLElement {
     const { draft } = this;
     if (!draft) return;
     const d = draft.defaults;
-    const title = /** @type {HTMLInputElement} */ (h('input', { name: 'title', value: d.title, required: true, maxLength: 200 }));
-    const artist = /** @type {HTMLInputElement} */ (h('input', { name: 'artist', value: d.artist, maxLength: 200 }));
+    const title = /** @type {HTMLInputElement} */ (h('input', { name: 'title', value: d.title, required: true, maxLength: MAX_TEXT_LENGTH }));
+    const artist = /** @type {HTMLInputElement} */ (h('input', { name: 'artist', value: d.artist, maxLength: MAX_TEXT_LENGTH }));
     const status = /** @type {HTMLSelectElement} */ (
       h('select', { name: 'status' }, ...Object.entries(STATUS_LABELS).map(([value, text]) => h('option', { value, selected: value === d.status }, text)))
     );
@@ -99,12 +101,11 @@ export class ImportReview extends HTMLElement {
         message.textContent = FAILURE_MESSAGES[result.reason](result);
       } catch (error) {
         // Збій сховища посеред запису (ADR-0019): повторний імпорт того самого файлу це доробить.
-        message.textContent = `Не вдалося зберегти: ${error instanceof Error ? error.message : String(error)}. Спробуйте ще раз.`;
+        message.textContent = `Не вдалося зберегти: ${messageOf(error)}. Спробуйте ще раз.`;
       }
       submit.disabled = false;
     });
 
-    // Нативний replaceChildren перетворює null на текст «null», тож відсутні частини відкидаємо (на відміну від h()).
     const parts = [
       h('h2', {}, 'Перевірка імпорту'),
       draft.existing
@@ -126,7 +127,7 @@ export class ImportReview extends HTMLElement {
         : null,
       h('section', { className: 'card' }, form),
     ];
-    this.replaceChildren(...parts.filter((part) => part !== null));
+    fill(this, ...parts);
   }
 }
 

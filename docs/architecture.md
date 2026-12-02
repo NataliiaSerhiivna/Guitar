@@ -8,10 +8,10 @@
 ```mermaid
 flowchart TB
   UI["UI — src/ui<br/>Бібліотека · Імпорт/перевірка · Перегляд табу (власний SVG, ADR-0023) · Практика · Тюнер · Журнал"]
-  APP["Сервіси застосунку — src/app<br/>ImportTab · ManageSongs · ManageSettings · Tuner · Listen · Metronome · Practice · Record · Progress"]
+  APP["Сервіси застосунку — src/app<br/>ImportTab · ManageSongs · ManageSettings · Tuner · Listen · Metronome · Practice · Record · Progress · AppUpdate · StorageGuard"]
   DOM["Домен — src/domain (чисті функції)<br/>модель табу + JSON Schema (дані) · інваріанти табу · складність · порівняння нот · підсумок · метроном (сітка кліків, темп проходу) · журнал і статистика · записи (план відновлення, список за днями) · висота ноти табу + нота↔частота + YIN + тюнер + налаштування"]
-  PORTS["Порти — src/ports<br/>TabSource · TabValidator · SongRepo · TabRepo · NoteRepo · SessionLog<br/>RecordingStore · PitchStream · Recorder · LiveLocks · Logger · Clock · Calendar · Hasher · IdGenerator · AudioClock · Waker"]
-  AD["Адаптери — src/adapters<br/>PdfTabParser(pdf.js) · AsciiTabParser (не в MVP, M3 пропущено) · AjvTabValidator(ajv) · WebCrypto · IndexedDB · OPFS<br/>WebAudio+AudioWorklet(YIN) · MediaRecorder · Web Locks (LiveLocks) · AudioContext-метроном (AudioClock) · setInterval (Waker)"]
+  PORTS["Порти — src/ports<br/>TabSource · TabValidator · сховища: читач і записувач для Tab · Song · Note · SessionLog · Recording · Settings, FileStore (ADR-0018)<br/>PitchStream · Recorder · LiveLocks · AudioClock · Waker · Logger · Clock · Calendar · Hasher · IdGenerator · Timer · AppUpdater · StoragePersistence"]
+  AD["Адаптери — src/adapters<br/>PdfTabParser(pdf.js) · AsciiTabParser (не в MVP, M3 пропущено) · AjvTabValidator(ajv) · WebCrypto · IndexedDB · OPFS<br/>WebAudio+AudioWorklet(YIN) · MediaRecorder · Web Locks (LiveLocks) · AudioContext-метроном (AudioClock) · setInterval (Waker)<br/>Workbox (AppUpdater) · StorageManager (StoragePersistence) · setTimeout (Timer) · console (Logger) · сховища в пам'яті (лише тести)"]
   UI --> APP
   APP --> DOM
   APP --> PORTS
@@ -31,6 +31,14 @@ flowchart TB
 Адаптери під'єднуються до сервісів в одному місці, у точці збирання `src/main.js`: залежності передаються явно (DI через фабрики). Хто яке сховище отримує, вирішує функція `compose` (`src/app/compose.js`), яку `main.js` викликає зі справжніми адаптерами, а тест під'єднання — з адаптерами в пам'яті (ADR-0019). Для тестів є адаптери в пам'яті.
 
 Порти сховищ (`src/ports/storage.js`) поділено на **читача** й **записувача** — два окремі об'єкти `{ reader, writer }` (ADR-0018). Записувача сховища отримує лише власник із таблиці «Сховища», решта — читача. Однаковість адаптерів у пам'яті і справжніх перевіряє спільний контракт `test/contracts/storage-contract.js`: у Node і в Chrome (Playwright).
+
+### Черговість (CLAUDE.md, правило 11)
+«Прочитати → змінити → записати» через `await` іде по черзі або атомарно:
+- **сервіси** — одна черга промісів `createSerial()` (`src/app/serial.js`): ManageSongs, ManageSettings, Record, Metronome, Tuner (`reloadSettings`); ImportTab — черга за файлом, адаптер OPFS — за ім'ям файлу;
+- **UI** — лічильники поколінь: відповідь, що прийшла після новішого запиту, виходу з екрана чи «Стоп», відкидається (`song-view`, `song-library`, `song-recordings`, `tuner-view`);
+- вміст екрана UI замінює лише `fill()` з `src/ui/dom.js`: він відкидає `null`, як і `h()`. Пряме `replaceChildren` у `src/ui` забороняє ESLint.
+
+Кожен такий захист має тест із двома одночасними викликами, який падає, якщо захист прибрати.
 
 ## Модель даних (домен)
 ```
@@ -58,7 +66,7 @@ Settings     { a4: 415..466 /* Гц, 440 */, tuningId: 'standard'|'half-step-dow
 ## Сховища
 | Дані | Де | Формат | Єдиний записувач |
 |---|---|---|---|
-| Оригінали (PDF, txt) | OPFS `/sources/{hash}.{ext}` | файл | ImportTab |
+| Оригінали (PDF; txt — коли буде ASCII, M3 пропущено) | OPFS `/sources/{hash}.{ext}` | файл | ImportTab |
 | Розібрані таби | IndexedDB `tabs` | JSON + `schemaVersion` + `sourceHash` | ImportTab |
 | Пісні | IndexedDB `songs` | об'єкт | ManageSongs |
 | Нотатки | IndexedDB `notes` | FragmentNote | ManageSongs |

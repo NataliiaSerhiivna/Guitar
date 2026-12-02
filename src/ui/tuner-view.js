@@ -1,15 +1,8 @@
 // Тюнер (spec F12, ADR-0022): вибір строю й A4 (зберігає ManageSettings), мікрофон, найближча струна і центи.
 // Сервіси передає точка збирання через властивість `services` (UI викликає лише app, ADR-0010).
-import { h, labeled } from './dom.js';
+import { fill, h, labeled } from './dom.js';
+import { messageOf, micErrorText } from './errors.js';
 import { TUNING_LABELS } from './labels.js';
-
-/** Повідомлення на помилки мікрофона за `DOMException.name` (порт PitchStream). */
-const MIC_ERRORS = Object.freeze({
-  NotAllowedError: 'Немає доступу до мікрофона. Дозвольте його в налаштуваннях сайту браузера і спробуйте ще раз.',
-  NotFoundError: 'Мікрофон не знайдено. Під\'єднайте його і спробуйте ще раз.',
-  NotReadableError: 'Мікрофон зайнятий іншою програмою.',
-});
-const MIC_ERROR_FALLBACK = 'Не вдалося увімкнути мікрофон.';
 
 /** Якщо звуку немає довше, показ скидається: стара нота не має висіти на екрані. */
 const IDLE_MS = 1000;
@@ -24,8 +17,6 @@ export class TunerView extends HTMLElement {
   services = null;
   /** @type {{ stop(): Promise<void>, reloadSettings(): Promise<unknown> } | null} */
   session = null;
-  /** @type {import('../app/tuner.js').TunerReading | null} */
-  latest = null;
   frame = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   idle;
@@ -55,7 +46,7 @@ export class TunerView extends HTMLElement {
     a4.addEventListener('change', () => this.saveSetting({ a4: a4.value.trim() === '' ? NaN : Number(a4.value) }, a4));
     const toggle = h('button', { type: 'button', className: 'primary', onclick: () => this.toggle() }, 'Увімкнути мікрофон');
 
-    this.replaceChildren(
+    fill(this,
       h('header', { className: 'page-header' }, h('h2', {}, 'Тюнер')),
       h('section', { className: 'card toolbar' }, labeled('Стрій', tuning), labeled('Ля першої октави (A4), Гц', a4), h('div', { className: 'actions' }, toggle)),
       h('p', { className: 'error', role: 'alert' }),
@@ -92,7 +83,7 @@ export class TunerView extends HTMLElement {
       await this.session?.reloadSettings();
     } catch (error) {
       field?.setAttribute('aria-invalid', 'true');
-      if (alert) alert.textContent = `Налаштування не збережено: ${/** @type {Error} */ (error).message}`;
+      if (alert) alert.textContent = `Налаштування не збережено: ${messageOf(error)}`;
     }
   }
 
@@ -101,7 +92,7 @@ export class TunerView extends HTMLElement {
     const list = this.querySelector('.tuner-strings');
     if (!this.services || !list) return;
     const notes = this.services.tuner.tuning(tuningId);
-    list.replaceChildren(
+    fill(list,
       ...notes
         .map((name, i) => h('li', { 'data-string': String(i + 1) }, h('span', { className: 'muted' }, `${i + 1}`), ` ${name}`))
         .reverse(),
@@ -130,8 +121,9 @@ export class TunerView extends HTMLElement {
       if (alert) alert.textContent = '';
       if (button) button.textContent = 'Вимкнути мікрофон';
     } catch (error) {
-      const name = /** @type {DOMException} */ (error)?.name;
-      if (alert) alert.textContent = Object.hasOwn(MIC_ERRORS, name) ? MIC_ERRORS[/** @type {keyof typeof MIC_ERRORS} */ (name)] : MIC_ERROR_FALLBACK;
+      // Старт, що не вдався вже після «Вимкнути» чи виходу з розділу, нічого не показує (як song-view, song-recordings).
+      if (generation !== this.generation) return;
+      if (alert) alert.textContent = micErrorText(error);
     } finally {
       this.starting = false;
       if (button) button.disabled = false;
@@ -155,9 +147,8 @@ export class TunerView extends HTMLElement {
    * @param {import('../app/tuner.js').TunerReading} reading
    */
   onReading(reading) {
-    this.latest = reading;
     cancelAnimationFrame(this.frame);
-    this.frame = requestAnimationFrame(() => this.show(this.latest));
+    this.frame = requestAnimationFrame(() => this.show(reading));
     clearTimeout(this.idle);
     this.idle = setTimeout(() => this.show(null), IDLE_MS);
   }

@@ -28,6 +28,17 @@ export default [
     languageOptions: { globals: globals.browser },
   },
   {
+    // replaceChildren(null) показує текст «null» (баги П2 і M12): у UI вміст замінює лише fill() з dom.js.
+    files: ['src/ui/**/*.js'],
+    ignores: ['src/ui/dom.js'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        { selector: "CallExpression[callee.property.name='replaceChildren']", message: 'Використайте fill() з ./dom.js: він відкидає null/undefined/false.' },
+      ],
+    },
+  },
+  {
     // AudioWorklet має власну глобальну область: registerProcessor, sampleRate, currentTime, без window/document.
     files: ['src/adapters/**/*-worklet.js'],
     languageOptions: { globals: globals.audioWorklet },

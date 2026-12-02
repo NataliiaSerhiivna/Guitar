@@ -1,6 +1,6 @@
 // Сервіс Listen (M10, spec F6, F10, F11; ADR-0025): режим «слухаю» — мікрофон → початки нот → match → курсор
 // і кольори нот → підсумок. Нічого не записує: налаштування лише читає (записувач — ManageSettings), а спробу
-// в журнал занять (`sessions`) записуватиме Practice у M11, отримавши підсумок звідси.
+// в журнал занять (`sessions`) записує Practice (M11), отримавши підсумок звідси.
 // Уся логіка — у домені (listening.js); тут лише мікрофон, A4 з налаштувань і черговість прослуховувань.
 import { createAttempt, createOnsetState, expectedSequence, LISTEN_TOLERANCES, match, nextPass, summarize, trackOnset } from '../domain/listening.js';
 import { withDefaults } from '../domain/settings.js';
@@ -42,9 +42,6 @@ export function createListen({ pitchStream, settings }) {
   let current = Promise.resolve(null);
 
   return {
-    /** Допуски, з якими працює `match` (для показу в UI і в research). */
-    tolerances: LISTEN_TOLERANCES,
-
     /**
      * Очікувані події фрагмента без мікрофона: курсор і поліфонічні позначки можна показати до старту.
      * @param {import('../domain/tab-schema.js').Tab} tab

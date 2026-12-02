@@ -12,6 +12,7 @@
 // ланцюжком (їх не чекають, щоб не блокувати решту, але дописуються строго по черзі). Дозвіл на мікрофон браузер
 // може питати як завгодно довго, тож його отримують до черги (`/code-review` M12).
 import { groupByDay, planRecovery, recordingFile, recordingIdOf } from '../domain/recordings.js';
+import { createSerial } from './serial.js';
 
 /** Тип звуку для `<audio>`: Recorder пише webm (порт Recorder). */
 const AUDIO_TYPE = 'audio/webm';
@@ -45,19 +46,8 @@ const domError = (message, name) => Object.assign(new Error(message), { name });
  * }} deps
  */
 export function createRecord({ recordings, files, recorder, locks, clock, ids, calendar, logger }) {
-  /** @type {Promise<unknown>} */
-  let queue = Promise.resolve();
-  /**
-   * Операції, що читають і змінюють стан записів, — по одній (CLAUDE.md, правило 11).
-   * @template T
-   * @param {() => Promise<T>} task
-   * @returns {Promise<T>}
-   */
-  const serial = (task) => {
-    const run = queue.then(task);
-    queue = run.catch(() => {});
-    return run;
-  };
+  /** Операції, що читають і змінюють стан записів, — по одній (CLAUDE.md, правило 11). */
+  const serial = createSerial();
 
   /**
    * Поточний запис цієї вкладки.
@@ -140,20 +130,6 @@ export function createRecord({ recordings, files, recorder, locks, clock, ids, c
       // незавершений запис без позначки й завершило б його саме.
       state.release();
       notifyIdle();
-    }
-  }
-
-  /**
-   * Розмір файлу, або `undefined`, якщо його зараз немає: адаптер повернув `undefined` чи кинув `NotFoundError`
-   * (OPFS підміняє файл на `close()` дописування). Інші помилки — далі.
-   * @param {string} name
-   */
-  async function sizeIfReadable(name) {
-    try {
-      return (await files.reader.read(name))?.size;
-    } catch (error) {
-      if (/** @type {{ name?: unknown } | null} */ (error)?.name === 'NotFoundError') return undefined;
-      throw error;
     }
   }
 
@@ -270,7 +246,8 @@ export function createRecord({ recordings, files, recorder, locks, clock, ids, c
         const unsettled = new Set();
         for (const r of dead) {
           if (!present.has(r.file)) continue;
-          const size = await sizeIfReadable(r.file);
+          // `undefined` — файлу зараз немає: OPFS саме підміняє його на `close()` дописування (порт FileReader).
+          const size = (await files.reader.read(r.file))?.size;
           if (size === undefined) unsettled.add(r.id);
           else sizes[r.file] = size;
         }

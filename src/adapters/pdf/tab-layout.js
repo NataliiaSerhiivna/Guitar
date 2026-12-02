@@ -3,6 +3,7 @@
 // (y росте вгору), тож тестуються в Node на синтетичній геометрії. Читає PDF модуль pdf-geometry.js.
 // Числа й правила перевірено прототипом на 14 PDF (docs/research/pdf-parser.md, tools/proto/).
 import { SCHEMA_VERSION } from '../../domain/tab-schema.js';
+import { TUNINGS } from '../../domain/tuner.js';
 
 /** @typedef {{ str: string, x: number, y: number, w: number, h: number }} TextItem */
 /** @typedef {{ x0: number, x1: number, y0: number, y1: number }} Box */
@@ -101,17 +102,23 @@ const MARKS = {
   full: { technique: 'bend', attach: 'prev' },
 };
 
-/** Стрій від 1-ї струни (найтоншої) до 6-ї — той самий порядок, що й `Note.string` (ADR-0016). */
-const STANDARD = ['E4', 'B3', 'G3', 'D3', 'A2', 'E2'];
-const DROP_D = ['E4', 'B3', 'G3', 'D3', 'A2', 'D2'];
+/**
+ * Стрій за текстом у шапці (малими літерами) → id строю тюнера: ноти беремо з домену (ADR-0022), одна таблиця
+ * на два місця. Невідомий текст → стандартний стрій і попередження.
+ * @type {Readonly<Record<string, import('../../domain/tuner.js').TuningId>>}
+ */
+const TUNING_BY_HEADER = Object.freeze({
+  'standard tuning': 'standard',
+  'tune down 1/2 step': 'half-step-down',
+  'drop d': 'drop-d',
+  'drop d tuning': 'drop-d',
+});
 
-/** Стрій за текстом у шапці (малими літерами). Невідомий текст → стандартний стрій і попередження. */
-const TUNINGS = {
-  'standard tuning': STANDARD,
-  'tune down 1/2 step': ['Eb4', 'Bb3', 'Gb3', 'Db3', 'Ab2', 'Eb2'],
-  'drop d': DROP_D,
-  'drop d tuning': DROP_D,
-};
+/** Ноти строю — власна копія для кожного табу (доменна таблиця заморожена). @param {import('../../domain/tuner.js').TuningId} id */
+const tuningNotes = (id) => [...TUNINGS[id]];
+
+/** @param {string} text */
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * Текст шапки → що з ним робити. Правила застосовуються до тексту першої сторінки згори вниз,
@@ -121,8 +128,8 @@ const TUNINGS = {
 const HEADER_RULES = [
   { re: /^=\s*(\d{2,3})$/, apply: (m, out) => { out.tempo ??= Number(m[1]); } },
   {
-    re: /^(standard tuning|tune down 1\/2 step|drop d(?: tuning)?)$/i,
-    apply: (m, out) => { out.tuning ??= TUNINGS[/** @type {keyof typeof TUNINGS} */ (m[1].toLowerCase())]; },
+    re: new RegExp(`^(${Object.keys(TUNING_BY_HEADER).map(escapeRegExp).join('|')})$`, 'i'),
+    apply: (m, out) => { out.tuning ??= tuningNotes(TUNING_BY_HEADER[m[1].toLowerCase()]); },
   },
   { re: /\btun(e|ing)\b/i, apply: (m, out) => { out.unknownTuning ??= m.input ?? ''; } },
   { re: /^Capo\.? fret (\d{1,2})$/i, apply: (m, out) => { out.capo ??= Number(m[1]); } },
@@ -441,7 +448,7 @@ export function layoutTab(pages) {
   });
 
   /** @type {import('../../ports/tab-source.js').ParsedTab} */
-  const tab = { schemaVersion: SCHEMA_VERSION, tuning: header.tuning ?? STANDARD, bars: tabBars };
+  const tab = { schemaVersion: SCHEMA_VERSION, tuning: header.tuning ?? tuningNotes('standard'), bars: tabBars };
   if (header.tempo) tab.tempo = header.tempo;
   if (header.capo) tab.capo = header.capo;
   return { kind: 'tab', tab, warnings };

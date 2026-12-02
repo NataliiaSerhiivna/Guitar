@@ -146,8 +146,7 @@ export const createAttempt = (expected) => ({
  * @returns {Attempt}
  */
 export function nextPass(expected, attempt, tol = LISTEN_TOLERANCES) {
-  const ringing = tol.ringEvents > 0 ? attempt.hits.slice(-tol.ringEvents) : [];
-  return { ...createAttempt(expected), hits: ringing };
+  return { ...createAttempt(expected), hits: ringingHits(attempt, tol) };
 }
 
 /**
@@ -195,14 +194,22 @@ const targets = (e) => (isRequired(e) ? e.required : e.optional);
  * в табі, перестрибнув би курсор і дав хибний пропуск), і лише тоді нота в дужках події під курсором.
  * @type {ReadonlyArray<(ctx: { expected: ExpectedEvent[], attempt: Attempt, same: (pitch: number) => boolean, tol: ListenTolerances, how: 'exact' | 'octave' }) => Verdict | null>}
  */
+/**
+ * Останні `ringEvents` влучених подій — ті, що ще можуть звучати. `slice(-0)` дав би весь масив,
+ * тож 0 обробляється окремо: «нічого не звучить».
+ * @param {Attempt} attempt @param {ListenTolerances} tol
+ */
+function ringingHits(attempt, tol) {
+  return tol.ringEvents > 0 ? attempt.hits.slice(-tol.ringEvents) : [];
+}
+
 const PLACES = Object.freeze([
   // Подія під курсором.
   ({ expected, attempt, same, how }) =>
     targets(expected[attempt.cursor]).some(same) ? { kind: 'hit', event: attempt.cursor, octave: how === 'octave', skipped: [] } : null,
   // Ноти останніх влучених подій ще звучать.
   ({ expected, attempt, same, tol }) =>
-    // slice(-0) — увесь масив, тож 0 обробляється окремо: «нічого не звучить».
-    (tol.ringEvents > 0 ? attempt.hits.slice(-tol.ringEvents) : []).some((i) => [...expected[i].required, ...expected[i].optional].some(same)) ? { kind: 'ringing' } : null,
+    ringingHits(attempt, tol).some((i) => [...expected[i].required, ...expected[i].optional].some(same)) ? { kind: 'ringing' } : null,
   // Пошук наперед: усе між курсором і влученою подією пропущено.
   ({ expected, attempt, same, tol, how }) => {
     const i = lookaheadWindow(expected, attempt.cursor, tol.lookahead).find((k) => targets(expected[k]).some(same));

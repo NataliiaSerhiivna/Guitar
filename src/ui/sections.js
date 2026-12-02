@@ -1,5 +1,6 @@
 // Розділи застосунку і перемикання між ними з бічної навігації.
 // Таблиця «розділ → елемент» (правило 5 CLAUDE.md): новий розділ — новий рядок і кнопка з data-section в index.html.
+import { fill } from './dom.js';
 import './song-library.js';
 import './tuner-view.js';
 import './session-journal.js';
@@ -25,7 +26,7 @@ export function mountSections(services, nav, content) {
     current = id;
     const element = /** @type {HTMLElement & { services: unknown }} */ (document.createElement(SECTIONS[id]));
     element.services = services;
-    content.replaceChildren(element);
+    fill(content, element);
     for (const button of buttons) {
       if (button.getAttribute('data-section') === id) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');

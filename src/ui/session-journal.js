@@ -1,10 +1,8 @@
 // Екран «Журнал» (M11, spec F15; ADR-0008, ADR-0026): заняття за днями й статистика по піснях.
 // Усе рахує сервіс Progress з журналу; тут лише показ. Записи робить Practice після спроби «слухаю».
 // Сервіси передає точка збирання через властивість `services` (UI викликає лише app, ADR-0010).
-import { h } from './dom.js';
-
-/** @param {unknown} error */
-const messageOf = (error) => (error instanceof Error ? error.message : String(error));
+import { fill, h } from './dom.js';
+import { messageOf } from './errors.js';
 
 /** @param {number} x частка 0…1 */
 const percent = (x) => `${Math.round(100 * x)} %`;
@@ -34,23 +32,23 @@ export class SessionJournal extends HTMLElement {
 
   async connectedCallback() {
     if (!this.services) return;
-    this.replaceChildren(this.header(), h('p', { className: 'muted', role: 'status' }, 'Завантажую журнал…'));
+    fill(this, this.header(), h('p', { className: 'muted', role: 'status' }, 'Завантажую журнал…'));
     /** @type {import('../app/progress.js').Journal} */
     let journal;
     try {
       journal = await this.services.progress.journal();
     } catch (error) {
-      this.replaceChildren(this.header(), h('p', { className: 'error', role: 'alert' }, `Журнал не відкрито: ${messageOf(error)}`));
+      fill(this, this.header(), h('p', { className: 'error', role: 'alert' }, `Журнал не відкрито: ${messageOf(error)}`));
       return;
     }
     if (!journal.attempts) {
-      this.replaceChildren(
+      fill(this,
         this.header(),
         h('p', { className: 'card muted journal-empty' }, 'Занять ще немає. Відкрийте пісню в бібліотеці й натисніть «Слухаю» — спроба запишеться сюди сама.'),
       );
       return;
     }
-    this.replaceChildren(this.header(), this.overall(journal), this.songs(journal), this.days(journal));
+    fill(this, this.header(), this.overall(journal), this.songs(journal), this.days(journal));
   }
 
   header() {
@@ -104,7 +102,7 @@ export class SessionJournal extends HTMLElement {
           ),
         ),
       ),
-      h('p', { className: 'muted' }, 'Проблемні такти — у скількох спробах такт мав помилки. Темп поки завжди 100 %: сповільнення ще немає.'),
+      h('p', { className: 'muted' }, 'Проблемні такти — у скількох спробах такт мав помилки.'),
     );
   }
 

@@ -90,10 +90,16 @@ export function createOpfsFileStore(dir) {
         assertFileName(name);
         // Копія байтів, а не File з getFile(): той — «живий» знімок, і після наступного write/append/delete
         // його читання кидає NotReadableError. Читання теж у черзі, щоб не потрапити на підміну файлу.
-        return serialized(name, async () => {
-          const file = await (await fileHandle(name))?.getFile();
-          return file && new Blob([await file.arrayBuffer()], { type: file.type });
-        });
+        // Файл може зникнути й між пошуком і читанням (браузер підміняє його на close() дописування іншої
+        // вкладки): `NotFoundError` з будь-якого кроку — «немає», як обіцяє порт (`/code-review` фінального огляду).
+        return serialized(name, () =>
+          unlessNotFound(
+            (async () => {
+              const file = await (await dir.getFileHandle(name)).getFile();
+              return new Blob([await file.arrayBuffer()], { type: file.type });
+            })(),
+          ),
+        );
       },
       async exists(name) {
         assertFileName(name);

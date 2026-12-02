@@ -6,7 +6,7 @@ import workletUrl from './pitch-worklet.js?worker&url';
  * Обробку мікрофона браузера вимикаємо: шумозаглушення й автогучність спотворюють сталий тон струни,
  * а ехопоглинання розраховане на мову.
  */
-const RAW_AUDIO = Object.freeze({ echoCancellation: false, noiseSuppression: false, autoGainControl: false });
+export const RAW_AUDIO = Object.freeze({ echoCancellation: false, noiseSuppression: false, autoGainControl: false });
 
 /** @returns {import('../../ports/pitch-stream.js').PitchStream} */
 export function createWebAudioPitchStream() {

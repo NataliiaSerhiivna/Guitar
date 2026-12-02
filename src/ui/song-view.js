@@ -12,24 +12,14 @@
 // Записи гри (M12, ADR-0028) — окремий компонент <song-recordings> унизу екрана, і для вкладення без табу теж.
 import { MAX_NOTE_LENGTH } from '../app/manage-songs.js';
 import { TEMPO_PERCENTS } from '../app/metronome.js';
-import { h, labeled } from './dom.js';
+import { fill, h, labeled } from './dom.js';
+import { messageOf, micErrorText } from './errors.js';
 import { selectBars } from './tab-view-layout.js';
 import './tab-view.js';
 import './song-recordings.js';
 
 /** @param {{ fromBar: number, toBar: number }} n */
 const barsText = (n) => (n.fromBar === n.toBar ? `Такт ${n.fromBar}` : `Такти ${n.fromBar}–${n.toBar}`);
-
-/** @param {unknown} error */
-const messageOf = (error) => (error instanceof Error ? error.message : String(error));
-
-/** Повідомлення на помилки мікрофона за `DOMException.name` (порт PitchStream). */
-const MIC_ERRORS = Object.freeze({
-  NotAllowedError: 'Немає доступу до мікрофона. Дозвольте його в налаштуваннях сайту браузера і спробуйте ще раз.',
-  NotFoundError: 'Мікрофон не знайдено. Під\'єднайте його і спробуйте ще раз.',
-  NotReadableError: 'Мікрофон зайнятий іншою програмою.',
-});
-const MIC_ERROR_FALLBACK = 'Не вдалося увімкнути мікрофон.';
 
 /** Межі базового темпу в полі (як у схемі табу: до 500). */
 const BASE_BPM = Object.freeze({ min: 20, max: 500 });
@@ -87,9 +77,16 @@ export class SongView extends HTMLElement {
   shownPass = 0;
   /** Відписка від змін метронома (кнопка й підпис темпу йдуть за станом сервісу). */
   unsubscribeMetronome = () => {};
+  /**
+   * Номер поточного відкриття пісні (CLAUDE.md, правило 11). `load` читає пісню через `await`, тож відповідь,
+   * що прийшла вже після виходу з пісні чи після новішого `load`, не будує екран: інакше вона змінила б
+   * базовий темп спільного метронома (`useTab`) і підписалася б на нього без відписки (`/code-review` фінального огляду).
+   */
+  loadGeneration = 0;
 
   disconnectedCallback() {
     // Пішли з пісні — мікрофон і метроном вимикаються, підсумок нікому не показувати.
+    this.loadGeneration += 1;
     this.stopListening(false);
     this.unsubscribeMetronome();
     // Тести екрана без метронома (M7) передають сервіси без нього.
@@ -102,18 +99,22 @@ export class SongView extends HTMLElement {
 
   async load() {
     if (!this.services) return;
+    const generation = ++this.loadGeneration;
+    const current = () => generation === this.loadGeneration && this.isConnected;
     let opened;
     try {
       opened = await this.services.manageSongs.openSong(this.songId);
     } catch (error) {
-      this.replaceChildren(this.header(null), h('p', { className: 'error', role: 'alert' }, `Пісню не відкрито: ${messageOf(error)}`));
+      if (!current()) return;
+      fill(this, this.header(null), h('p', { className: 'error', role: 'alert' }, `Пісню не відкрито: ${messageOf(error)}`));
       return;
     }
+    if (!current()) return;
     const { song, tab, notes } = opened;
     this.notes = notes;
     this.tab = tab;
     if (!tab) {
-      this.replaceChildren(this.header(song), h('p', { className: 'card muted' }, 'Табу немає: цей PDF збережено як вкладення (без тактів).'), ...this.recordingsPanel());
+      fill(this, this.header(song), h('p', { className: 'card muted' }, 'Табу немає: цей PDF збережено як вкладення (без тактів).'), this.recordingsPanel());
       return;
     }
     const view = /** @type {import('./tab-view.js').TabView} */ (document.createElement('tab-view'));
@@ -144,7 +145,7 @@ export class SongView extends HTMLElement {
 
     const listenButton = h('button', { type: 'button', className: 'primary listen-toggle', onclick: () => this.toggleListening() }, 'Слухаю');
     const loop = h('label', { className: 'check' }, h('input', { type: 'checkbox', className: 'listen-loop' }), h('span', {}, 'Повторювати фрагмент'));
-    this.replaceChildren(
+    fill(this,
       this.header(song),
       h(
         'section',
@@ -158,7 +159,7 @@ export class SongView extends HTMLElement {
       ),
       h('section', { className: 'card tab-card' }, view),
       h('section', { className: 'card notes-card' }, h('h3', {}, 'Нотатки'), form, h('ul', { className: 'notes' })),
-      ...this.recordingsPanel(),
+      this.recordingsPanel(),
     );
     this.renderNotes();
     this.select(null);
@@ -222,16 +223,15 @@ export class SongView extends HTMLElement {
   }
 
   /**
-   * Записи гри до пісні (M12) — масив з панеллю або порожній. Тести екрана без записів (M7, M10) передають сервіси
-   * без Record. Не `null`: `replaceChildren` зробив би з нього текст «null» (`/code-review` M12, як у П2).
-   * @returns {HTMLElement[]}
+   * Записи гри до пісні (M12) або `null`: тести екрана без записів (M7, M10) передають сервіси без Record.
+   * @returns {HTMLElement | null}
    */
   recordingsPanel() {
-    if (!this.services?.record) return [];
+    if (!this.services?.record) return null;
     const panel = /** @type {import('./song-recordings.js').SongRecordings} */ (document.createElement('song-recordings'));
     panel.services = this.services;
     panel.songId = this.songId;
-    return [panel];
+    return panel;
   }
 
   /** @param {import('../domain/records.js').Song | null} song */
@@ -339,8 +339,7 @@ export class SongView extends HTMLElement {
       this.renderListenStatus(expected, session.attempt, null, loop ? session.pass : 0);
     } catch (error) {
       if (generation !== this.listenGeneration) return;
-      const name = /** @type {DOMException} */ (error)?.name;
-      if (alert) alert.textContent = Object.hasOwn(MIC_ERRORS, name) ? MIC_ERRORS[/** @type {keyof typeof MIC_ERRORS} */ (name)] : MIC_ERROR_FALLBACK;
+      if (alert) alert.textContent = micErrorText(error);
       if (this.view) this.view.practice = null;
     } finally {
       if (generation === this.listenGeneration) {
@@ -421,7 +420,7 @@ export class SongView extends HTMLElement {
     const status = this.querySelector('.listen-status');
     if (!panel) return;
     const problem = s.problemBars.map((b) => `${b.bar} (${b.mistakes})`).join(', ');
-    panel.replaceChildren(
+    fill(panel,
       h('h3', {}, pass ? `Підсумок проходу ${pass}` : 'Підсумок спроби'),
       h(
         'dl',
@@ -505,7 +504,7 @@ export class SongView extends HTMLElement {
     const list = this.querySelector('ul.notes');
     if (!list) return;
     if (this.view) this.view.noteBars = new Set(this.notes.flatMap((n) => Array.from({ length: n.toBar - n.fromBar + 1 }, (_, i) => n.fromBar + i)));
-    list.replaceChildren(
+    fill(list,
       ...this.notes.map((note) => {
         const open = h('button', { type: 'button', className: 'note-bars' }, barsText(note));
         open.addEventListener('click', () => this.edit(note));

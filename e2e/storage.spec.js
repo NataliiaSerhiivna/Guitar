@@ -59,6 +59,43 @@ for (const { name } of FILE_CASES) {
   });
 }
 
+// Контракт FileReader (src/ports/storage.js): чого немає — `undefined`, а не помилка. В OPFS файл може зникнути
+// між пошуком і читанням (браузер підміняє його на close() дописування іншої вкладки) — тоді `getFile()` кидає
+// NotFoundError. Адаптерові в пам'яті так не буває, тож випадок — лише тут, на справжньому OPFS.
+test('OPFS — файли: файл зник між пошуком і читанням — read повертає undefined, а не NotFoundError', async ({ page }) => {
+  const result = await page.evaluate(
+    async ({ modules }) => {
+      const { createOpfsFileStore, deleteOpfsFolder } = await import(modules.OPFS);
+      const folder = `vanish-${crypto.randomUUID()}`;
+      const root = await navigator.storage.getDirectory();
+      const dir = await root.getDirectoryHandle(folder, { create: true });
+      try {
+        await createOpfsFileStore(dir).writer.write('a.webm', new Uint8Array([1]));
+        // Папка, у якій файл зникає одразу після того, як його знайдено.
+        const vanishing = {
+          getFileHandle: async (/** @type {string} */ name, /** @type {any} */ options) => {
+            const handle = await dir.getFileHandle(name, options);
+            await dir.removeEntry(name);
+            return handle;
+          },
+          removeEntry: (/** @type {string} */ name) => dir.removeEntry(name),
+          entries: () => dir.entries(),
+        };
+        try {
+          const read = await createOpfsFileStore(vanishing).reader.read('a.webm');
+          return { read: read === undefined ? 'undefined' : 'blob' };
+        } catch (error) {
+          return { read: `throws ${/** @type {Error} */ (error).name}` };
+        }
+      } finally {
+        await deleteOpfsFolder(folder);
+      }
+    },
+    { modules: { OPFS } },
+  );
+  expect(result).toEqual({ read: 'undefined' });
+});
+
 test('дані лишаються після перезавантаження сторінки; папки OPFS не бачать файлів одна одної', async ({ page }) => {
   const names = { db: `persist-${Date.now()}`, a: `persist-a-${Date.now()}`, b: `persist-b-${Date.now()}` };
 

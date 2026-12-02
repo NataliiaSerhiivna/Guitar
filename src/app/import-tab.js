@@ -71,8 +71,7 @@ export const titleFromFileName = (name) => (extensionOf(name) ? name.slice(0, na
  */
 export function createImportTab({ sources, validator, tabs, files, hasher, manageSongs }) {
   /**
-   * Таб із полями, які додає імпорт, і відповідями з екрана перевірки.
-   * `id` табу — `sourceHash`: один оригінал — один таб (ADR-0019).
+   * Таб із відповідями з екрана перевірки (розмір такту).
    * @param {Record<string, unknown>} raw
    * @param {[number, number] | undefined} timeSignature
    */
@@ -137,6 +136,7 @@ export function createImportTab({ sources, validator, tabs, files, hasher, manag
         return { ...common, kind: 'attachment', message: parsed.message, errors: [], warnings: [], defaults };
       }
       defaults.timeSignature = oldTab?.timeSignature ?? [...DEFAULT_TIME_SIGNATURE];
+      // `id` табу — `sourceHash`: один оригінал — один таб (ADR-0019).
       const raw = { ...parsed.tab, id: sourceHash, sourceHash };
       const checked = validator.validate(withAnswers(raw, defaults.timeSignature));
       return {

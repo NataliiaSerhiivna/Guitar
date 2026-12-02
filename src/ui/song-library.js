@@ -2,7 +2,8 @@
 // рівень («—» для вкладень). Звідси ж починається імпорт: вибір файлу → екран перевірки (<import-review>).
 // Назва пісні — кнопка, що відкриває екран пісні з табом і нотатками (<song-view>, M7).
 // Сервіси передає точка збирання через властивість `services` (UI викликає лише app, ADR-0010).
-import { h } from './dom.js';
+import { fill, h } from './dom.js';
+import { messageOf } from './errors.js';
 import { STATUS_LABELS } from './labels.js';
 import './import-review.js';
 import './song-view.js';
@@ -16,14 +17,25 @@ export class SongLibrary extends HTMLElement {
   query = { query: '', status: 'all', sort: 'title' };
   /** Номер останнього запиту списку: відповідь на старіший запит не перезаписує новішу. */
   generation = 0;
+  /**
+   * Номер поточного екрана (бібліотека, пісня, імпорт; CLAUDE.md, правило 11). Розбір PDF триває секунди:
+   * якщо тим часом відкрили пісню чи інший файл, запізнілий результат не замінює екрана — інакше перевірка
+   * імпорту витіснила б пісню і зупинила б на ній запис чи «слухаю» (`/code-review` фінального огляду).
+   */
+  screen = 0;
 
   connectedCallback() {
     this.showLibrary();
   }
 
+  disconnectedCallback() {
+    this.screen += 1;
+  }
+
   /** Екран бібліотеки з панеллю пошуку; список оновлюється окремо (`refresh`). */
   showLibrary() {
     if (!this.services) return;
+    this.screen += 1;
     const { importTab } = this.services;
     const search = /** @type {HTMLInputElement} */ (
       h('input', { type: 'search', value: this.query.query, placeholder: 'Пошук за назвою або виконавцем', 'aria-label': 'Пошук' })
@@ -50,7 +62,7 @@ export class SongLibrary extends HTMLElement {
       if (chosen) this.startImport(chosen);
     });
 
-    this.replaceChildren(
+    fill(this,
       h(
         'header',
         { className: 'page-header' },
@@ -83,7 +95,7 @@ export class SongLibrary extends HTMLElement {
     const generation = ++this.generation;
     const songs = await this.services.manageSongs.list(this.query);
     if (generation !== this.generation) return;
-    body.replaceChildren(
+    fill(body,
       ...songs.map((song) => {
         const status = /** @type {HTMLSelectElement} */ (
           h(
@@ -98,7 +110,7 @@ export class SongLibrary extends HTMLElement {
             await this.services?.manageSongs.update(song.id, { status: /** @type {any} */ (status.value) });
             alert.textContent = '';
           } catch (error) {
-            alert.textContent = `Статус не змінено: ${error instanceof Error ? error.message : String(error)}`;
+            alert.textContent = `Статус не змінено: ${messageOf(error)}`;
           }
           // І після збою: список знову показує те, що справді збережено.
           await this.refresh();
@@ -124,7 +136,8 @@ export class SongLibrary extends HTMLElement {
     view.services = this.services;
     view.songId = songId;
     view.addEventListener('back', () => this.showLibrary());
-    this.replaceChildren(view);
+    this.screen += 1;
+    fill(this, view);
   }
 
   /** @param {File} file */
@@ -134,14 +147,18 @@ export class SongLibrary extends HTMLElement {
     const status = /** @type {HTMLElement} */ (this.querySelector('[role=status]'));
     alert.textContent = '';
     status.textContent = 'Розбираю файл…';
+    // Новий екран ще не показано, але старіший розбір (інший файл) уже не актуальний.
+    const screen = ++this.screen;
     let draft;
     try {
       draft = await this.services.importTab.prepare({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
     } catch (error) {
+      if (screen !== this.screen) return;
       status.textContent = '';
-      alert.textContent = `Не вдалося імпортувати: ${error instanceof Error ? error.message : String(error)}`;
+      alert.textContent = `Не вдалося імпортувати: ${messageOf(error)}`;
       return;
     }
+    if (screen !== this.screen) return;
     status.textContent = '';
     if (draft.kind === 'unsupported' || draft.kind === 'unreadable') {
       alert.textContent = draft.message;
@@ -152,7 +169,7 @@ export class SongLibrary extends HTMLElement {
     review.importTab = this.services.importTab;
     review.addEventListener('imported', () => this.showLibrary());
     review.addEventListener('cancelled', () => this.showLibrary());
-    this.replaceChildren(review);
+    fill(this, review);
   }
 }
 

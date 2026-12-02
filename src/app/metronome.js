@@ -2,8 +2,9 @@
 // аудіо. Нічого не записує. Темп = базовий (з табу) × відсоток 50–100; сітка й зміна темпу — у домені (metronome.js).
 // Від темпу залежать лише кліки й `bpmPercent` у журналі (Practice підписується на зміни): перевірка нот іде
 // за послідовністю (ADR-0006).
-import { DEFAULT_TIME_SIGNATURE } from '../domain/difficulty.js';
+import { DEFAULT_TEMPO, DEFAULT_TIME_SIGNATURE } from '../domain/difficulty.js';
 import { baseTempo, clicksDue, createMetronome as createGrid, effectiveBpm, METRONOME_TIMING, retime, TEMPO_PERCENT } from '../domain/metronome.js';
+import { createSerial } from './serial.js';
 
 /** Відсотки темпу для вибору в UI: 100, 95 … 50 (spec F8). UI не звертається до домену напряму. */
 export const TEMPO_PERCENTS = Object.freeze(
@@ -40,7 +41,7 @@ const START_LEAD_S = 0.05;
  */
 export function createMetronome({ clock, waker, timing = METRONOME_TIMING }) {
   /** @type {MetronomeSettings} */
-  let settings = { baseBpm: 90, percent: TEMPO_PERCENT.max, timeSignature: [...DEFAULT_TIME_SIGNATURE] };
+  let settings = { baseBpm: DEFAULT_TEMPO, percent: TEMPO_PERCENT.max, timeSignature: [...DEFAULT_TIME_SIGNATURE] };
   let running = false;
   /** @type {import('../domain/metronome.js').MetronomeState | null} */
   let grid = null;
@@ -53,9 +54,9 @@ export function createMetronome({ clock, waker, timing = METRONOME_TIMING }) {
   /**
    * Старти й зупинки по черзі (CLAUDE.md, правило 11): `resume` асинхронний, і без черги два одночасні
    * `start` обидва побачили б «не запущено» й завели два цикли планування — подвійні кліки.
-   * @type {Promise<void>}
+   * Збій (наприклад, браузер не дав звук) не блокує наступних кроків.
    */
-  let queue = Promise.resolve();
+  const enqueue = createSerial();
 
   const bpm = () => effectiveBpm(settings.baseBpm, settings.percent);
   /** @returns {MetronomeStatusView} */
@@ -77,14 +78,6 @@ export function createMetronome({ clock, waker, timing = METRONOME_TIMING }) {
       clock.click(c.time, c.accent);
     }
   }
-
-  /** @param {() => Promise<void> | void} step */
-  const enqueue = (step) => {
-    const next = queue.then(step);
-    // Збій (наприклад, браузер не дав звук) не блокує наступних кроків.
-    queue = next.catch(() => {});
-    return next;
-  };
 
   /**
    * Нові налаштування. Під час гри — з наступного ще не запланованого кліку (домен `retime`).

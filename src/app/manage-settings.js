@@ -1,6 +1,7 @@
 // Сервіс ManageSettings (ADR-0022): єдиний записувач сховища `settings` (ADR-0003, ADR-0018).
-// Окремий сервіс, а не тюнер: налаштування (A4) читатиме й режим «слухаю» (M10), тож вони не належать тюнеру.
+// Окремий сервіс, а не тюнер: налаштування (A4) читає й режим «слухаю» (M10), тож вони не належать тюнеру.
 import { settingsErrors, withDefaults } from '../domain/settings.js';
+import { createSerial } from './serial.js';
 
 /** Помилка неправильних налаштувань; `errors` — усі разом. */
 export class SettingsError extends Error {
@@ -25,9 +26,8 @@ export function createManageSettings({ settings }) {
    * Черга змін: кожне `update` читає → зливає → пише лише після попереднього (CLAUDE.md, правило 11).
    * Без неї дві швидкі зміни (A4 і стрій) читали б ті самі старі налаштування, і друга затерла б першу.
    * Помилка одного запису не зупиняє чергу.
-   * @type {Promise<unknown>}
    */
-  let queue = Promise.resolve();
+  const serial = createSerial();
 
   return {
     /** Повні налаштування: збережене, доповнене значеннями за замовчуванням. */
@@ -40,13 +40,11 @@ export function createManageSettings({ settings }) {
     async update(patch) {
       const errors = settingsErrors(patch);
       if (errors.length) throw new SettingsError(errors);
-      const run = queue.then(async () => {
+      return serial(async () => {
         const next = { ...(await get()), ...patch };
         await settings.writer.put(next);
         return next;
       });
-      queue = run.catch(() => {});
-      return run;
     },
   };
 }

@@ -149,6 +149,37 @@ test('Tuner: reloadSettings застосовує новий стрій без п
   assert.equal(mic.stops(), 0);
 });
 
+test('Tuner: два одночасні reloadSettings — старіше читання, що відповіло пізніше, не перезаписує новішого (правило 11)', async () => {
+  const { settings } = createMemoryStores();
+  const mic = fakePitchStream();
+  const manageSettings = createManageSettings({ settings });
+  // Сховище, де вибране читання віддає значення із запізненням — як IndexedDB, що відповідає не по черзі.
+  let slow = false;
+  const reader = {
+    get: async () => {
+      const value = await settings.reader.get();
+      if (slow) {
+        slow = false;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return value;
+    },
+  };
+  const tuner = createTuner({ pitchStream: mic.stream, settings: reader });
+  /** @type {import('../../src/app/tuner.js').TunerReading[]} */
+  const readings = [];
+  const session = await tuner.start((r) => readings.push(r));
+  // Як tuner-view після двох швидких змін: кожна — update, потім reloadSettings, без await між ними.
+  await manageSettings.update({ tuningId: 'drop-d' });
+  slow = true;
+  const first = session.reloadSettings();
+  await manageSettings.update({ tuningId: 'half-step-down' });
+  const second = session.reloadSettings();
+  await Promise.all([first, second]);
+  mic.emit(midiToHz(noteNameToMidi('Eb2')));
+  assert.equal(readings[0].target, 'Eb2', 'тюнер на останньому збереженому строї');
+});
+
 test('Tuner: stop вимикає мікрофон', async () => {
   const { tuner, mic } = services();
   const session = await tuner.start(() => {});

@@ -124,6 +124,43 @@ test('нотатки: старіша відповідь списку не пер
   expect(shown.detached).toBe(true);
 });
 
+// Правило 11: два відкриття одного <song-view> (вийшли з пісні й повернулися, поки пісня читалася), відповіді не по черзі.
+// Старіша, що прийшла пізніше, не будує екрана і не чіпає спільного метронома. Падає, якщо прибрати loadGeneration.
+test('відкриття пісні: старіша відповідь openSong не будує екрана і не змінює темпу метронома (лічильник поколінь)', async ({ page }) => {
+  const result = await page.evaluate(async (tab) => {
+    /** @type {((v: unknown) => void)[]} */
+    const pending = [];
+    /** @type {unknown[]} */
+    const useTab = [];
+    let subscribers = 0;
+    const services = {
+      manageSongs: { openSong: () => new Promise((resolve) => pending.push(resolve)), listNotes: async () => [] },
+      metronome: {
+        useTab: (/** @type {{ tempo?: number }} */ t) => (useTab.push(t.tempo), { bpm: t.tempo ?? 90, assumed: false }),
+        status: () => ({ running: false, percent: 100, baseBpm: 90, bpm: 90 }),
+        subscribe: () => ((subscribers += 1), () => void (subscribers -= 1)),
+        stop: async () => {},
+        configure: () => {},
+      },
+    };
+    const view = /** @type {any} */ (document.createElement('song-view'));
+    view.services = services;
+    view.songId = 's';
+    document.body.append(view);
+    view.parentNode.removeChild(view);
+    document.body.append(view);
+    const opened = (/** @type {string} */ title, /** @type {number} */ tempo) => ({ song: { id: 's', title, artist: '' }, tab: { ...tab, tempo }, notes: [] });
+    pending[1](opened('новіша', 120));
+    await new Promise((r) => setTimeout(r, 50));
+    pending[0](opened('старіша', 60));
+    await new Promise((r) => setTimeout(r, 50));
+    const title = view.querySelector('h2')?.textContent;
+    view.parentNode.removeChild(view);
+    return { title, useTab, subscribersAfterLeave: subscribers };
+  }, TAB);
+  expect(result).toEqual({ title: 'новіша', useTab: [120], subscribersAfterLeave: 0 });
+});
+
 test('без сервісу записів <song-view> не показує текст «null» (з табом і для вкладення)', async ({ page }) => {
   const texts = await page.evaluate(async (tab) => {
     /** @param {unknown} openedTab */

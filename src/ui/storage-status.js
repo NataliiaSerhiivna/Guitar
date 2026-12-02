@@ -1,6 +1,7 @@
 // Рядок унизу бічної панелі: чи захищене сховище від очищення браузером (M13, ADR-0029).
 // Перевірити `persist()` на справжньому Chrome інакше нема як: дозвіл браузер дає сам, без діалогу.
 import { h } from './dom.js';
+import { messageOf } from './errors.js';
 
 /** @type {Readonly<Record<import('../app/storage-guard.js').StorageProtection, string>>} */
 const TEXT = Object.freeze({
@@ -24,7 +25,7 @@ export function mountStorageStatus(storageGuard, nav) {
       line.dataset.state = state;
     },
     (error) => {
-      line.textContent = `Стан сховища невідомий: ${error instanceof Error ? error.message : String(error)}`;
+      line.textContent = `Стан сховища невідомий: ${messageOf(error)}`;
       line.dataset.state = 'error';
     },
   );

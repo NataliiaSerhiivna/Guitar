@@ -15,6 +15,7 @@ import { createMediaRecorder } from './adapters/audio/media-recorder.js';
 import { compose } from './app/compose.js';
 import { mountSections } from './ui/sections.js';
 import { showAppNotice } from './ui/app-notice.js';
+import { messageOf } from './ui/errors.js';
 import { reloadWhenIdle, showUpdateAvailable } from './ui/update-notice.js';
 import { mountStorageStatus } from './ui/storage-status.js';
 
@@ -69,7 +70,7 @@ async function start() {
   // щоб не застати відновлення посеред роботи (plan.md «Знахідки» M13).
   services.record
     .recover()
-    .catch((error) => showAppNotice(`Незавершені записи не відновлено: ${error instanceof Error ? error.message : String(error)}`))
+    .catch((error) => showAppNotice(`Незавершені записи не відновлено: ${messageOf(error)}`))
     .finally(() => document.documentElement.setAttribute('data-recordings-recovered', ''));
   const nav = document.querySelector('nav.sidebar');
   const content = document.getElementById('app');

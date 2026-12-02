@@ -3,6 +3,8 @@
 // Тест битого файлу публічний: він іде і в CI та ловить worker pdfjs без налаштування
 // (тоді замість «не вдалося прочитати» була б помилка конфігурації, plan.md «Знахідки» M2).
 // Кожен тест Playwright має свій контекст браузера, тобто порожні IndexedDB і OPFS.
+// Тіла page.evaluate виконуються в браузері, тому браузерні глобальні імена оголошено явно.
+/* global document */
 import { test, expect } from '@playwright/test';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +41,55 @@ test('після помилки той самий файл можна обрат
 test('непідтримуваний файл — повідомлення з переліком форматів', async ({ page }) => {
   await fileInput(page).setInputFiles({ name: 'tab.txt', mimeType: 'text/plain', buffer: Buffer.from('e|---0---|') });
   await expect(page.getByRole('alert')).toContainText('не підтримуються');
+});
+
+// Правило 11: два імпорти підряд, розбір першого (довший PDF) закінчується пізніше; і розбір, поки відкрили пісню.
+// Запізнілий результат не замінює екрана. Сервіси підмінено в браузері, порядок відповідей задає тест.
+// Падає, якщо прибрати лічильник `screen` у <song-library>.
+test('запізнілий розбір файлу не замінює новішого екрана (лічильник екранів)', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    /** @type {((v: unknown) => void)[]} */
+    const pending = [];
+    const draft = (/** @type {string} */ fileName) => ({
+      kind: 'attachment', fileName, message: 'Табу немає.', errors: [], warnings: [], bytes: new Uint8Array(), sourceHash: 'h', sourceFileId: 'h.pdf',
+      defaults: { title: fileName, artist: '', status: 'imported' },
+    });
+    const services = {
+      importTab: { extensions: ['pdf'], prepare: () => new Promise((resolve) => pending.push(resolve)) },
+      manageSongs: {
+        list: async () => [],
+        openSong: async () => ({ song: { id: 's', title: 'Пісня', artist: '' }, tab: undefined, notes: [] }),
+      },
+    };
+    const library = /** @type {any} */ (document.createElement('song-library'));
+    library.services = services;
+    document.body.append(library);
+    const file = (/** @type {string} */ name) => new File([new Uint8Array([1])], name);
+    const settle = () => new Promise((r) => setTimeout(r, 50));
+
+    // 1) Два файли: другий розібрано першим, перший — пізніше.
+    const first = library.startImport(file('перший.pdf'));
+    const second = library.startImport(file('другий.pdf'));
+    await settle();
+    pending[1](draft('другий.pdf'));
+    await second;
+    pending[0](draft('перший.pdf'));
+    await first;
+    const afterTwoFiles = library.querySelector('import-review section.card p')?.textContent;
+
+    // 2) Розбір іде, а тим часом відкрили пісню.
+    library.showLibrary();
+    const third = library.startImport(file('третій.pdf'));
+    await settle();
+    library.openSong('s');
+    await settle();
+    pending[2](draft('третій.pdf'));
+    await third;
+    const afterOpenSong = { songView: Boolean(library.querySelector('song-view')), review: Boolean(library.querySelector('import-review')) };
+    library.parentNode.removeChild(library);
+    return { afterTwoFiles, afterOpenSong };
+  });
+  expect(result).toEqual({ afterTwoFiles: 'Файл: другий.pdf', afterOpenSong: { songView: true, review: false } });
 });
 
 test.describe('приватні PDF', () => {

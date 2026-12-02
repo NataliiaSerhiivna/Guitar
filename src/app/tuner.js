@@ -2,6 +2,7 @@
 // Налаштування лише читає (записує ManageSettings); мікрофон — через порт PitchStream.
 import { withDefaults } from '../domain/settings.js';
 import { IN_TUNE_CENTS, TUNINGS, tunerReading } from '../domain/tuner.js';
+import { createSerial } from './serial.js';
 
 /**
  * Що показує тюнер на одну розпізнану висоту.
@@ -39,12 +40,16 @@ export function createTuner({ pitchStream, settings }) {
       const subscription = await pitchStream.start(({ hz, t }) => {
         onReading({ ...tunerReading(hz, TUNINGS[current.tuningId], current.a4), hz, t });
       });
+      // Перечитування по черзі (CLAUDE.md, правило 11): дві швидкі зміни дають два читання, і без черги
+      // старіше, що відповіло пізніше, лишило б тюнер на старих налаштуваннях (`/code-review` фінального огляду).
+      const serial = createSerial();
       return {
         stop: () => subscription.stop(),
-        async reloadSettings() {
-          current = withDefaults(await settings.get());
-          return current;
-        },
+        reloadSettings: () =>
+          serial(async () => {
+            current = withDefaults(await settings.get());
+            return current;
+          }),
       };
     },
   };

@@ -1,15 +1,13 @@
 // Адаптер Recorder (src/ports/recorder.js): мікрофон → MediaRecorder → частини webm (M12, ADR-0028).
 // Логіки збереження тут немає: частини віддаються сервісу Record, а той дописує їх в OPFS.
 // Перевіряється в Chrome з фейковим мікрофоном (e2e/recordings.spec.js).
+import { RAW_AUDIO } from './web-audio-pitch-stream.js';
 
 /**
  * Як часто віддавати частину, мс. При закритті вкладки губиться частина, яку MediaRecorder ще не віддав (≤ CHUNK_MS),
  * і та, що саме дописувалась у файл, — разом до ~2 с (F17, research/recording.md).
  */
 export const CHUNK_MS = 1000;
-
-/** Обробку мікрофона вимикаємо, як і для «слухаю»: шумозаглушення й автогучність псують звук гітари. */
-const RAW_AUDIO = Object.freeze({ echoCancellation: false, noiseSuppression: false, autoGainControl: false });
 
 /** Opus у webm — типовий формат Chrome; якщо раптом не підтримано, хай браузер обере сам. */
 const MIME_TYPE = 'audio/webm;codecs=opus';

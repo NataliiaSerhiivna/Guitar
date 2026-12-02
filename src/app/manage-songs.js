@@ -2,6 +2,7 @@
 // Єдиний записувач сховищ `songs` і `notes` (ADR-0003, ADR-0018): ImportTab додає пісню через цей сервіс,
 // а не через SongWriter (ADR-0019). Таби лише читає (записувач — ImportTab).
 // Пошук, фільтр і сортування — чиста функція `selectSongs`: пісень одиниці сотень (storage.js, SongReader.list).
+import { createSerial } from './serial.js';
 
 /** @typedef {import('../domain/records.js').Song} Song */
 /** @typedef {import('../domain/records.js').FragmentNote} FragmentNote */
@@ -97,14 +98,17 @@ export const MAX_NOTE_LENGTH = 2000;
 
 /** @typedef {{ field: 'fromBar' | 'toBar' | 'text', message: string }} NoteFieldError */
 
+/** @param {unknown} v @param {ReadonlySet<number>} bars */
+const barRule = (v, bars) => (Number.isInteger(v) && bars.has(Number(v)) ? null : `Такту ${String(v)} немає в табі`);
+
 /**
  * Правила нотатки як таблиця: поле → перевірка з номерами тактів табу (правило 5 CLAUDE.md).
  * Порядок `fromBar ≤ toBar` перевіряє `noteFieldErrors` окремо: це правило двох полів.
  * @type {Record<NoteFieldError['field'], (value: unknown, bars: ReadonlySet<number>) => string | null>}
  */
 const NOTE_RULES = {
-  fromBar: (v, bars) => (Number.isInteger(v) && bars.has(Number(v)) ? null : `Такту ${String(v)} немає в табі`),
-  toBar: (v, bars) => (Number.isInteger(v) && bars.has(Number(v)) ? null : `Такту ${String(v)} немає в табі`),
+  fromBar: barRule,
+  toBar: barRule,
   text: (v) =>
     typeof v !== 'string' || v.trim() === ''
       ? 'Текст нотатки не може бути порожнім'
@@ -179,19 +183,8 @@ export function createManageSongs({ songs, notes, tabs, clock, ids }) {
    * з `await` посередині: без черги дві одночасні зміни однієї пісні (статус і назва) прочитали б ту саму
    * стару копію, і друга затерла б першу. Одна черга на сервіс, а не на запис: записів мало, а так
    * у черзі й `addNote`, що читає таб пісні. Помилка одного запису не зупиняє чергу.
-   * @type {Promise<unknown>}
    */
-  let queue = Promise.resolve();
-  /**
-   * @template T
-   * @param {() => Promise<T>} work
-   * @returns {Promise<T>}
-   */
-  function serialized(work) {
-    const run = queue.then(work);
-    queue = run.catch(() => {});
-    return run;
-  }
+  const serialized = createSerial();
 
   /**
    * Номери тактів табу пісні. Пісні немає — `RangeError`; вкладення без табу — нотаток до нього немає.
@@ -255,9 +248,6 @@ export function createManageSongs({ songs, notes, tabs, clock, ids }) {
         return song;
       });
     },
-
-    /** @param {string} id */
-    get: (id) => songs.reader.get(id),
 
     /**
      * Пісня, створена з цього оригіналу (`{sourceHash}.{ext}`), якщо є.

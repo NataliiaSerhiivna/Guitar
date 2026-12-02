@@ -15,10 +15,25 @@ export function h(tag, props = {}, ...children) {
     if (key.includes('-')) el.setAttribute(key, String(value));
     else /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (el))[key] = value;
   }
-  for (const child of children) {
-    if (child === null || child === undefined || child === false) continue;
-    el.append(child);
-  }
+  el.append(...children.filter(isChild));
+  return el;
+}
+
+/** @typedef {Node | string | null | undefined | false} Child */
+
+/** @param {Child} child @returns {child is Node | string} */
+const isChild = (child) => child !== null && child !== undefined && child !== false;
+
+/**
+ * Замінює вміст елемента, відкидаючи відсутні частини, як `h()`. Нативний `replaceChildren` зробив би
+ * з `null` текст «null» (баги П2 і `/code-review` M12), тож UI замінює вміст лише через `fill`.
+ * @template {Element | ShadowRoot} T
+ * @param {T} el
+ * @param {...Child} children
+ * @returns {T}
+ */
+export function fill(el, ...children) {
+  el.replaceChildren(...children.filter(isChild));
   return el;
 }
 

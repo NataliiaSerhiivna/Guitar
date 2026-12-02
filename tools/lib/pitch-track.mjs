@@ -1,5 +1,6 @@
 // Розпізнавання висоти в записі тими самими кадрами, що й AudioWorklet (yinFrame), і групування кадрів у ноти.
-// Використовують tools/pitch-wav.mjs (таблиці docs/research/pitch.md) і test/tools/pitch-track.test.js.
+// Використовують tools/pitch-wav.mjs (таблиці docs/research/pitch.md), tools/match-wav.mjs
+// і прототип tools/proto/listen-v1/match-wav.mjs.
 import { detectPitch, yinFrame } from '../../src/domain/yin.js';
 import { hzToMidi, midiToNoteName } from '../../src/domain/pitch.js';
 

@@ -2,6 +2,7 @@
 // має бути видно з будь-якого розділу. Чекати кінця запису (тут і в інших вкладках), не натискати двічі й
 // помітити, що оновлення застрягло, вміє сервіс AppUpdate; тут — лише тексти.
 import { h } from './dom.js';
+import { messageOf } from './errors.js';
 
 const TEXT = Object.freeze({
   available: 'Доступна нова версія застосунку.',
@@ -36,7 +37,7 @@ export function showUpdateAvailable(appUpdate) {
         onStuck: () => notice(TEXT.stuck, h('button', { type: 'button', className: 'primary', onclick: () => location.reload() }, 'Перезавантажити')),
       });
     } catch (error) {
-      text.textContent = `Оновити не вдалося: ${error instanceof Error ? error.message : String(error)}`;
+      text.textContent = `Оновити не вдалося: ${messageOf(error)}`;
       button.disabled = false;
     }
   });

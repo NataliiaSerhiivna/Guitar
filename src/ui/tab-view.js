@@ -6,6 +6,7 @@
 // Клік по такту шле подію `bar-click` з `{ bar, extend }` (extend — Shift); що виділено, вирішує власник.
 // Режим «слухаю» (M10, ADR-0025): властивість `practice` — курсор «чекає ноту» (spec F6) і стан подій
 // (влучено / пропущено, spec F10) як атрибути `data-cursor`, `data-status`, `data-polyphonic` на групі події.
+import { fill } from './dom.js';
 import { barDescription, GEOMETRY, layoutBar } from './tab-view-layout.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -193,8 +194,11 @@ export class TabView extends HTMLElement {
 
   #render() {
     const tab = this.#tab;
-    if (!tab) return this.#container.replaceChildren();
-    this.#container.replaceChildren(
+    if (!tab) {
+      fill(this.#container);
+      return;
+    }
+    fill(this.#container,
       ...tab.bars.map((bar) => {
         const button = document.createElement('button');
         button.type = 'button';

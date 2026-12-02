@@ -3,11 +3,8 @@
 // Стан — лічильники поколінь (CLAUDE.md, правило 11): `generation` для списку (старіша відповідь не перезапише
 // новішу), `recordGeneration` для мікрофона (старт, що завершився вже після «Стоп» чи виходу з пісні, зупиняється).
 // Вихід з пісні посеред запису зупиняє й зберігає запис.
-import { h } from './dom.js';
-import { micErrorText } from './mic-errors.js';
-
-/** @param {unknown} error */
-const messageOf = (error) => (error instanceof Error ? error.message : String(error));
+import { fill, h } from './dom.js';
+import { messageOf, micErrorText, textForErrorName } from './errors.js';
 
 /** Тривалість запису: «0:07», «12:30», «1:05:00». @param {number} ms */
 export function clockText(ms) {
@@ -32,8 +29,7 @@ const END_REASONS = Object.freeze({
 
 /** @param {unknown} error */
 function endText(error) {
-  const name = /** @type {{ name?: unknown } | null} */ (error)?.name;
-  const reason = typeof name === 'string' && Object.hasOwn(END_REASONS, name) ? END_REASONS[/** @type {keyof typeof END_REASONS} */ (name)] : `Збій запису: ${messageOf(error)}`;
+  const reason = textForErrorName(END_REASONS, error, `Збій запису: ${messageOf(error)}`);
   return `${reason} — запис зупинено, збережене до цього моменту є в списку.`;
 }
 
@@ -59,7 +55,7 @@ export class SongRecordings extends HTMLElement {
 
   connectedCallback() {
     const toggle = h('button', { type: 'button', className: 'primary record-toggle', onclick: () => this.toggle() }, 'Записати');
-    this.replaceChildren(
+    fill(this,
       h(
         'section',
         { className: 'card recordings-card' },
@@ -194,10 +190,10 @@ export class SongRecordings extends HTMLElement {
     const list = this.querySelector('.recordings');
     if (!list) return;
     if (!days.length) {
-      list.replaceChildren(h('p', { className: 'muted' }, 'Записів ще немає.'));
+      fill(list, h('p', { className: 'muted' }, 'Записів ще немає.'));
       return;
     }
-    list.replaceChildren(
+    fill(list,
       ...days.map((day) =>
         h(
           'section',

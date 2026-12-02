@@ -88,3 +88,11 @@ test('ESLint дозволяє браузерні API в адаптерах і UI
   assert.deepEqual(await lint('src/ui/probe.js', 'export const x = () => document.title;\n'), []);
   assert.deepEqual(await lint('src/domain/probe.js', 'export const x = () => Math.max(...new Set([1]));\n'), []);
 });
+
+// Фінальний огляд: `replaceChildren(null)` показує текст «null» (баги П2 і M12), тож у UI вміст замінює лише fill().
+test('ESLint забороняє replaceChildren у src/ui, крім dom.js (там fill)', async () => {
+  const code = 'export const x = (el) => el.replaceChildren(null);\n';
+  assert.deepEqual(await lint('src/ui/probe.js', code), ['no-restricted-syntax']);
+  assert.deepEqual(await lint('src/ui/dom.js', code), []);
+  assert.deepEqual(await lint('src/adapters/probe.js', code), []);
+});
