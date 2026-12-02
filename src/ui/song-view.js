@@ -113,7 +113,7 @@ export class SongView extends HTMLElement {
     this.notes = notes;
     this.tab = tab;
     if (!tab) {
-      this.replaceChildren(this.header(song), h('p', { className: 'card muted' }, 'Табу немає: цей PDF збережено як вкладення (без тактів).'), this.recordingsPanel());
+      this.replaceChildren(this.header(song), h('p', { className: 'card muted' }, 'Табу немає: цей PDF збережено як вкладення (без тактів).'), ...this.recordingsPanel());
       return;
     }
     const view = /** @type {import('./tab-view.js').TabView} */ (document.createElement('tab-view'));
@@ -158,7 +158,7 @@ export class SongView extends HTMLElement {
       ),
       h('section', { className: 'card tab-card' }, view),
       h('section', { className: 'card notes-card' }, h('h3', {}, 'Нотатки'), form, h('ul', { className: 'notes' })),
-      this.recordingsPanel(),
+      ...this.recordingsPanel(),
     );
     this.renderNotes();
     this.select(null);
@@ -221,13 +221,17 @@ export class SongView extends HTMLElement {
     );
   }
 
-  /** Записи гри до пісні (M12). Тести екрана без записів (M7, M10) передають сервіси без Record. */
+  /**
+   * Записи гри до пісні (M12) — масив з панеллю або порожній. Тести екрана без записів (M7, M10) передають сервіси
+   * без Record. Не `null`: `replaceChildren` зробив би з нього текст «null» (`/code-review` M12, як у П2).
+   * @returns {HTMLElement[]}
+   */
   recordingsPanel() {
-    if (!this.services?.record) return null;
+    if (!this.services?.record) return [];
     const panel = /** @type {import('./song-recordings.js').SongRecordings} */ (document.createElement('song-recordings'));
     panel.services = this.services;
     panel.songId = this.songId;
-    return panel;
+    return [panel];
   }
 
   /** @param {import('../domain/records.js').Song | null} song */

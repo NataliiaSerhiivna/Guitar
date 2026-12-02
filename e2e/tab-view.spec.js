@@ -124,6 +124,25 @@ test('нотатки: старіша відповідь списку не пер
   expect(shown.detached).toBe(true);
 });
 
+test('без сервісу записів <song-view> не показує текст «null» (з табом і для вкладення)', async ({ page }) => {
+  const texts = await page.evaluate(async (tab) => {
+    /** @param {unknown} openedTab */
+    const mount = async (openedTab) => {
+      const view = /** @type {any} */ (document.createElement('song-view'));
+      view.services = { manageSongs: { openSong: async () => ({ song: { id: 's', title: 'T', artist: '' }, tab: openedTab, notes: [] }), listNotes: async () => [] } };
+      view.songId = 's';
+      document.body.append(view);
+      await new Promise((r) => setTimeout(r, 50));
+      // Текстові вузли — прямі діти <song-view>: саме туди replaceChildren поклав би «null».
+      const own = [...view.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent);
+      view.parentNode.removeChild(view);
+      return own;
+    };
+    return { withTab: await mount(tab), attachment: await mount(null) };
+  }, TAB);
+  expect(texts).toEqual({ withTab: [], attachment: [] });
+});
+
 test('нотатка до тактів 2–3 зберігається після перезавантаження', async ({ page }) => {
   await openSong(page, SONG.title);
   const add = page.getByRole('button', { name: 'Додати нотатку' });
