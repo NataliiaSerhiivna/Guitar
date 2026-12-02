@@ -143,6 +143,20 @@ export function createRecord({ recordings, files, recorder, locks, clock, ids, c
     }
   }
 
+  /**
+   * Розмір файлу, або `undefined`, якщо його зараз немає: адаптер повернув `undefined` чи кинув `NotFoundError`
+   * (OPFS підміняє файл на `close()` дописування). Інші помилки — далі.
+   * @param {string} name
+   */
+  async function sizeIfReadable(name) {
+    try {
+      return (await files.reader.read(name))?.size;
+    } catch (error) {
+      if (/** @type {{ name?: unknown } | null} */ (error)?.name === 'NotFoundError') return undefined;
+      throw error;
+    }
+  }
+
   /** Одна зупинка на запис: і «Стоп», і автостоп отримують той самий результат. @param {Active} state */
   const stopState = (state) => (state.stopping ??= serial(() => finish(state)));
 
@@ -252,8 +266,17 @@ export function createRecord({ recordings, files, recorder, locks, clock, ids, c
         const present = new Set(names);
         /** @type {Record<string, number>} */
         const sizes = {};
-        for (const r of dead) if (present.has(r.file)) sizes[r.file] = (await files.reader.read(r.file))?.size ?? 0;
-        const plan = planRecovery({ unfinalized: dead, files: names, sizes, known });
+        /** Файл був у списку, але зник на мить читання: його саме підміняє браузер (вкладка ще закривається). */
+        const unsettled = new Set();
+        for (const r of dead) {
+          if (!present.has(r.file)) continue;
+          const size = await sizeIfReadable(r.file);
+          if (size === undefined) unsettled.add(r.id);
+          else sizes[r.file] = size;
+        }
+        // Такий запис лишається незавершеним до наступного запуску: не завершується з невідомим розміром і не
+        // видаляється як порожній. Його файл не сирота — id є в `known`.
+        const plan = planRecovery({ unfinalized: dead.filter((r) => !unsettled.has(r.id)), files: names, sizes, known });
         for (const r of plan.finalize) await recordings.writer.put(r);
         for (const r of plan.discard) {
           await recordings.writer.delete(r.id);

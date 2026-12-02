@@ -481,3 +481,70 @@ test('busyAnywhere: власний запис теж рахується (і по
   await s.record.stop();
   assert.equal(await s.record.busyAnywhere(), false);
 });
+
+/**
+ * Файлове сховище, у якому файл є в списку, але читання його не знаходить — як OPFS, коли вкладка, що
+ * закривається, саме підміняє файл (`createWritable` → `close()`).
+ * @param {ReturnType<typeof createMemoryFileStore>} files
+ * @param {'throws' | 'missing'} how `throws` — `NotFoundError` з `getFile()`; `missing` — адаптер повернув `undefined`
+ */
+function flakyRead(files, how) {
+  let broken = true;
+  return {
+    heal: () => void (broken = false),
+    store: {
+      reader: {
+        ...files.reader,
+        /** @param {string} name */
+        read: async (name) => {
+          if (!broken) return files.reader.read(name);
+          if (how === 'missing') return undefined;
+          throw Object.assign(new Error('A requested file or directory could not be found'), { name: 'NotFoundError' });
+        },
+      },
+      writer: files.writer,
+    },
+  };
+}
+
+for (const how of /** @type {const} */ (['throws', 'missing'])) {
+  test(`відновлення: файл мертвого запису на мить читання ${how === 'throws' ? 'кидає NotFoundError' : 'зник'} — запис лишається незавершеним (не падає, не видаляється); наступний запуск відновлює`, async () => {
+    const stores = createMemoryStores();
+    const files = createMemoryFileStore();
+    const first = setup({ stores, files });
+    const { id } = await first.record.start('song');
+    first.advance(1000);
+    first.recorder.emit('a');
+    await tick();
+    await tick();
+    // Вкладку закрито посеред дописування: нова вкладка бачить файл у списку, але не може його прочитати.
+    const flaky = flakyRead(files, how);
+    const second = createRecord({
+      recordings: stores.recordings,
+      files: flaky.store,
+      recorder: fakeRecorder(),
+      locks: createMemoryLocks(),
+      clock: { now: () => T0 },
+      ids: { newId: () => 'x' },
+      calendar: { dayOf: () => '2026-12-02' },
+      logger: { warn: () => {} },
+    });
+    assert.deepEqual(await second.recover(), { finalized: 0, discarded: 0, orphans: 0 });
+    assert.equal((await stores.recordings.reader.get(id))?.finalized, false, 'метадані на місці, незавершені');
+    assert.deepEqual(await files.reader.list(), [`${id}.webm`], 'файл не видалено як сироту');
+    // Наступний запуск: файл читається — запис завершено як відновлений.
+    flaky.heal();
+    assert.deepEqual(await second.recover(), { finalized: 1, discarded: 0, orphans: 0 });
+    assert.equal((await stores.recordings.reader.get(id))?.recovered, true);
+  });
+}
+
+test('відновлення: інша помилка читання (не NotFoundError) не ковтається', async () => {
+  const stores = createMemoryStores();
+  const files = createMemoryFileStore();
+  await stores.recordings.writer.put({ id: 'r', songId: 'song', startedAt: T0, durationMs: 1, file: 'r.webm', finalized: false });
+  await files.writer.write('r.webm', new Uint8Array([1]));
+  const s = setup({ stores, files: { reader: { ...files.reader, read: async () => { throw Object.assign(new Error('x'), { name: 'NotReadableError' }); } }, writer: files.writer } });
+  await assert.rejects(s.record.recover(), { name: 'NotReadableError' });
+  assert.equal((await stores.recordings.reader.get('r'))?.finalized, false);
+});

@@ -35,9 +35,15 @@ async function openSong(page) {
   await expect(page.locator('song-recordings')).toBeVisible();
 }
 
-/** Метадані записів і файли OPFS `/recordings` — як їх бачить сховище застосунку. @param {import('@playwright/test').Page} page */
-const storage = (page) =>
-  page.evaluate(async (songId) => {
+/**
+ * Метадані записів і файли OPFS `/recordings` — як їх бачить сховище застосунку. Читає лише після того, як
+ * застосунок завершив відновлення (позначка на <html> з main.js): інакше тест міг застати відновлення посеред
+ * роботи. Тимчасових swap-файлів Chrome (`*.crswap`, поки йде дописування) адаптер не показує.
+ * @param {import('@playwright/test').Page} page
+ */
+const storage = async (page) => {
+  await page.locator('html[data-recordings-recovered]').waitFor({ state: 'attached' });
+  return page.evaluate(async (songId) => {
     const { openRecordStores } = await import('/src/adapters/indexeddb/indexeddb-stores.js');
     const { openOpfsFileStore, RECORDINGS_FOLDER } = await import('/src/adapters/opfs/opfs-file-store.js');
     const { stores, close } = await openRecordStores();
@@ -48,6 +54,7 @@ const storage = (page) =>
     const sizes = Object.fromEntries(await Promise.all(names.map(async (n) => [n, (await files.reader.read(n))?.size ?? 0])));
     return { meta, sizes };
   }, SONG.id);
+};
 
 /**
  * Тривалість звуку файлу запису за декодуванням (не за метаданими): так видно, що з частин справді склався

@@ -65,7 +65,12 @@ async function start() {
   // Офлайн і оновлення (M13, ADR-0029): «Оновити» і перезавантаження чекають кінця запису.
   sw.register({ onNeedRefresh: () => showUpdateAvailable(services.appUpdate), onControlling: () => reloadWhenIdle(services.appUpdate) });
   // Відновлення незавершених записів (F17, ADR-0028). Не чекаємо: списки записів самі стоять за ним у черзі Record.
-  services.record.recover().catch((error) => showAppNotice(`Незавершені записи не відновлено: ${error instanceof Error ? error.message : String(error)}`));
+  // Позначка `data-recordings-recovered` на <html> — відновлення скінчилося (успішно чи ні): e2e читають OPFS лише після неї,
+  // щоб не застати відновлення посеред роботи (plan.md «Знахідки» M13).
+  services.record
+    .recover()
+    .catch((error) => showAppNotice(`Незавершені записи не відновлено: ${error instanceof Error ? error.message : String(error)}`))
+    .finally(() => document.documentElement.setAttribute('data-recordings-recovered', ''));
   const nav = document.querySelector('nav.sidebar');
   const content = document.getElementById('app');
   if (nav instanceof HTMLElement && content) {

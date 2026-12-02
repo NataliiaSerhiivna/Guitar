@@ -1,7 +1,7 @@
 // Адаптер OPFS (ADR-0002, ADR-0018) для порту файлів src/ports/storage.js.
 // Одна папка OPFS — одне сховище з одним записувачем: `/sources` (ImportTab), `/recordings` (Record, ADR-0028).
 // Працює в головному потоці через асинхронний API (createWritable); синхронний доступ потрібен лише у worker.
-import { assertFileName, toBlob } from '../storage-rules.js';
+import { assertFileName, isBrowserTempFile, toBlob } from '../storage-rules.js';
 
 export const SOURCES_FOLDER = 'sources';
 export const RECORDINGS_FOLDER = 'recordings';
@@ -104,7 +104,7 @@ export function createOpfsFileStore(dir) {
         const names = [];
         // @ts-ignore: entries() є в Chrome, але ще не в типах DOM lib.
         for await (const [name, handle] of dir.entries()) {
-          if (handle.kind === 'file') names.push(name);
+          if (handle.kind === 'file' && !isBrowserTempFile(name)) names.push(name);
         }
         return names.sort();
       },
