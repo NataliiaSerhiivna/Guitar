@@ -1,5 +1,6 @@
 // П4: детектор і «слухаю» на GuitarSet 1.1.0 (Zenodo 3371780, CC BY 4.0). Таблиці docs/research/guitarset.md.
-// Запуск: node tools/guitarset-eval.mjs <stats | listen | tuner | onsets> [тека] [--half tune|check] [--rise-db 3,6,10]
+// Запуск: node tools/guitarset-eval.mjs <stats | listen | tuner | onsets | sync | resync> [тека] [--half tune|check] [--rise-db 3,6,10]
+//        [--trace <фрагмент>]
 //   stats  — опис анотацій без звуку: фрагменти, одиночні ноти й акорди, 3-тя струна, pitch_contour,
 //            обидві половини розподілу SPLIT;
 //   listen — лише фрагменти solo: той самий yinFrame + trackOnset + match, що в застосунку, на *_mic.wav;
@@ -10,6 +11,12 @@
 //   onsets — лише solo, лише домен після П4: які початки прибрало б правило продовження (`octaveContinuation`,
 //            ADR-0030; поріг — `TUNER_TOLERANCES.riseDb`) — стрибок 0 чи 12 півтонів і чи є в анотації нота
 //            тієї самої висоти поруч. Це розбір, чому правило відхилено для «слухаю».
+//   sync   — лише solo, допуски застосунку: як курсор `match` втрачає синхронізацію з грою (П5, tools/lib/cursor-sync.mjs):
+//            епізоди втрати, сценарій останнього, долі подій прольоту, чи чути правильні ноти після втрати, траси;
+//            `--trace <фрагмент>` — траса лише цього фрагмента (назва без .jams, напр. 00_Jazz2-187-F#_solo).
+//   resync — лише solo: критерії П5 за анотацією (`syncMetrics`): події з загубленим курсором, підтверджені влучання,
+//            хибні перескоки; довідка — «влучено», «не дійшов», зайві; допуски застосунку. Відхилена прив'язка з
+//            сіткою `resyncRun` — tools/proto/resync-v1/eval.mjs (ADR-0032).
 // --half — лише одна половина розподілу: підбір П4 — лише на `tune`, `check` проганяється один раз наприкінці.
 // --rise-db — сітка підбору П4 (ADR-0030): «слухаю» з правилом продовження (`continueDecay`) і цим порогом, по
 // рядку на значення, кадри детектора рахуються один раз. Правило для «слухаю» відхилено за `check`, тож без
@@ -23,22 +30,24 @@ import { parseArgs } from 'node:util';
 import { access, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  G_STRING, OCTAVE_CENTS, SPLIT, breakdown, centsAgainstContour, centsStats, expectedFromExcerpt, halfOf, readJams, summarizeExcerpts,
+  G_STRING, OCTAVE_CENTS, SPLIT, breakdown, centsAgainstContour, centsStats, expectedFromExcerpt, groupEvents, halfOf, readJams, summarizeExcerpts,
 } from './lib/guitarset.mjs';
 import { decodeWav } from './lib/wav.mjs';
 import { trackPitch } from './lib/pitch-track.mjs';
 import { onsetsFromFrames, runAttempt } from './lib/listen-eval.mjs';
 import { hasTunerStep, tunerReadings } from './lib/tuner-eval.mjs';
+import { SCENARIOS, criteriaCounts, diagnoseExcerpt, printCriteria, syncMetrics } from './lib/cursor-sync.mjs';
 import { LISTEN_TOLERANCES } from '../src/domain/listening.js';
 import * as tunerDomain from '../src/domain/tuner.js';
 import { yinFrame } from '../src/domain/yin.js';
+import { midiToNoteName } from '../src/domain/pitch.js';
 
 /** Допуски тюнера (ADR-0031); у домені до П4 їх немає. @type {any} */
 const TUNER = /** @type {any} */ (tunerDomain).TUNER_TOLERANCES;
 
 const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
-  options: { half: { type: 'string' }, 'rise-db': { type: 'string' } },
+  options: { half: { type: 'string' }, 'rise-db': { type: 'string' }, trace: { type: 'string' } },
 });
 const [command, dir = 'test/fixtures/private/guitarset'] = positionals;
 /** Половини для прогону: обидві або одна з `--half`. */
@@ -297,8 +306,141 @@ async function onsets() {
   }
 }
 
+/** Синхронізація курсора на фрагменті solo (П5): розбір `diagnoseExcerpt` з допусками застосунку. */
+async function syncExcerpt(/** @type {import('./lib/guitarset.mjs').GsExcerpt} */ x) {
+  const { frames, windowMs } = await excerptFrames(x);
+  const { expected, meta } = expectedFromExcerpt(x);
+  const eventMs = groupEvents(x.notes).map((e) => 1000 * e.t);
+  const tol = { a4: A4, ...LISTEN_TOLERANCES };
+  const d = diagnoseExcerpt(expected, eventMs, onsetsFromFrames(frames, tol), windowMs, tol, meta.map((m) => m.chord));
+  return { id: x.id, expected, eventMs, ...d };
+}
+
+const noteNames = (/** @type {number[]} */ ms) => ms.map(midiToNoteName).join('+');
+
+/** Траса навколо початку останнього епізоду: очікувані події і вердикт кожного початку з подією, яку грають. */
+function printTrace(/** @type {any} */ r) {
+  const k = r.final ? r.final.from : r.steps.length - 1;
+  const steps = r.steps.slice(Math.max(0, k - 6), k + 6);
+  console.log('```');
+  console.log(`${r.id}: курсор не дійшов до ${r.unreached} з ${r.expected.length} подій; сценарій — ${r.scenario ?? '—'}`);
+  if (r.final) {
+    const start = r.steps[r.final.from];
+    console.log(`загублено на ${(start.at / 1000).toFixed(2)} с: курсор на події ${start.cursor}, грають подію ${start.truth}`);
+    console.log(`проліт: ${r.fates.map((/** @type {any} */ f) => `${f.event} ${noteNames(r.expected[f.event].required)} ${f.fate}${f.chord ? ' (акорд)' : ''}`).join('; ')}`);
+  }
+  console.log('час, с | почуто | вердикт | курсор → подія (ноти) | грають подію (ноти)');
+  for (const s of steps) {
+    const v = s.verdict;
+    const verdict = v.kind === 'hit' ? `hit ${v.event} (${noteNames(r.expected[v.event].required)})${v.skipped.length ? `, пропущено ${v.skipped.length}` : ''}` : v.kind;
+    const truth = s.truth >= 0 ? `${s.truth} (${noteNames(r.expected[s.truth].required)})` : '—';
+    console.log(`${(s.at / 1000).toFixed(2)} | ${midiToNoteName(s.onset.midi)} | ${verdict} | ${s.cursor} (${noteNames(r.expected[s.cursor]?.required ?? [])}) | ${truth}${s.truth - s.cursor > LISTEN_TOLERANCES.lookahead ? ' ← загублено' : ''}`);
+  }
+  console.log('```');
+}
+
+async function sync() {
+  const { byHalf, digest, count } = await soloByHalf(syncExcerpt);
+  console.log(`${dir}: solo ${count} фрагментів (${HALVES.join(', ')}), sha256 анотацій ${digest}; LISTEN_TOLERANCES ${JSON.stringify(LISTEN_TOLERANCES)}; A4 = ${A4}`);
+  if (flags.trace) {
+    const r = Object.values(byHalf).flat().find((x) => x.id === flags.trace);
+    if (!r) {
+      console.error(`--trace: фрагмента ${flags.trace} немає у вибраних половинах`);
+      process.exit(2);
+    }
+    printTrace(r);
+    return;
+  }
+  const sumOf = (/** @type {any[]} */ rs, /** @type {string} */ key) => rs.reduce((a, r) => a + r[key], 0);
+
+  console.log('');
+  console.log('### Епізоди втрати');
+  console.log('');
+  console.log('| Половина | Фрагментів | З епізодом втрати | Епізодів | З них курсор повернувся | Подій курсор не дійшов (усі) | З них одиночних | Влучань, коли курсор загублено (від усіх влучань) | Початків, коли курсор попереду гри більш як на подію (від усіх) |');
+  console.log('|---|---|---|---|---|---|---|---|---|');
+  for (const half of HALVES) {
+    const rs = byHalf[half];
+    const episodes = rs.reduce((a, r) => a + r.episodes.length, 0);
+    console.log(`| ${half} | ${rs.length} | ${rs.filter((r) => r.episodes.length).length} | ${fmt(episodes)} | ${fmt(sumOf(rs, 'recovered'))} | ${fmt(sumOf(rs, 'unreached'))} | ${fmt(sumOf(rs, 'unreachedSingle'))} | ${fmt(sumOf(rs, 'lostHits'))} (${pct(sumOf(rs, 'lostHits'), sumOf(rs, 'hits'))}) | ${fmt(sumOf(rs, 'aheadSteps'))} (${pct(sumOf(rs, 'aheadSteps'), rs.reduce((a, r) => a + r.steps.length, 0))}) |`);
+  }
+
+  const labels = { ...Object.fromEntries(SCENARIOS.map((s) => [s.key, s.label])), end: 'курсор синхронний до останнього почутого початку (не почуто кінець)' };
+  console.log('');
+  console.log('### Сценарій останнього епізоду (після якого курсор не повернувся)');
+  console.log('');
+  console.log('| Половина | Сценарій | Фрагментів | Подій курсор не дійшов (усі) | Одиночних | Частка одиночних, до яких курсор не дійшов |');
+  console.log('|---|---|---|---|---|---|');
+  for (const half of HALVES) {
+    const rs = byHalf[half].filter((r) => r.scenario);
+    const total = sumOf(rs, 'unreachedSingle');
+    for (const key of Object.keys(labels)) {
+      const g = rs.filter((r) => r.scenario === key);
+      if (g.length) console.log(`| ${half} | ${key}: ${labels[/** @type {keyof typeof labels} */ (key)]} | ${g.length} | ${fmt(sumOf(g, 'unreached'))} | ${fmt(sumOf(g, 'unreachedSingle'))} | ${pct(sumOf(g, 'unreachedSingle'), total)} |`);
+    }
+  }
+
+  console.log('');
+  console.log('### Долі подій прольоту на початку останнього епізоду');
+  console.log('');
+  console.log('| Половина | Доля | Одиночних | Акордів |');
+  console.log('|---|---|---|---|');
+  for (const half of HALVES) {
+    const fates = byHalf[half].flatMap((r) => r.fates);
+    for (const fate of ['silent', 'silent-repeat', 'ringing', 'alias', 'beyond', 'wrong']) {
+      const f = fates.filter((/** @type {any} */ x) => x.fate === fate);
+      console.log(`| ${half} | ${fate} | ${fmt(f.filter((/** @type {any} */ x) => !x.chord).length)} | ${fmt(f.filter((/** @type {any} */ x) => x.chord).length)} |`);
+    }
+  }
+
+  console.log('');
+  console.log('### Після останньої втрати: чи чути правильні ноти');
+  console.log('');
+  console.log('| Половина | Початків після втрати | Висота точно як у події, яку грають | Серій із ≥ 2 таких на подіях поспіль | З них ≥ 3 |');
+  console.log('|---|---|---|---|---|');
+  for (const half of HALVES) {
+    const rs = byHalf[half];
+    console.log(`| ${half} | ${fmt(sumOf(rs, 'afterOnsets'))} | ${fmt(sumOf(rs, 'afterRight'))} (${pct(sumOf(rs, 'afterRight'), sumOf(rs, 'afterOnsets'))}) | ${fmt(sumOf(rs, 'runs2'))} | ${fmt(sumOf(rs, 'runs3'))} |`);
+  }
+
+  // Траса на кожен сценарій: фрагмент, де через нього втрачено найбільше одиночних подій.
+  for (const half of HALVES) {
+    for (const key of Object.keys(labels)) {
+      const worst = byHalf[half].filter((r) => r.scenario === key).sort((a, b) => b.unreachedSingle - a.unreachedSingle)[0];
+      if (!worst) continue;
+      console.log('');
+      console.log(`#### Траса: ${half}, ${key}`);
+      console.log('');
+      printTrace(worst);
+    }
+  }
+}
+
+/** Критерії П5 на фрагменті solo: `syncMetrics` з допусками застосунку. */
+async function resyncExcerpt(/** @type {import('./lib/guitarset.mjs').GsExcerpt} */ x) {
+  const { frames, windowMs } = await excerptFrames(x);
+  const { expected, meta } = expectedFromExcerpt(x);
+  const eventMs = groupEvents(x.notes).map((e) => 1000 * e.t);
+  const tol = { a4: A4, ...LISTEN_TOLERANCES };
+  const onsets = onsetsFromFrames(frames, tol);
+  const m = syncMetrics(expected, eventMs, onsets, windowMs, tol, meta.map((c) => c.chord));
+  return { counts: criteriaCounts(m), trace: JSON.stringify([x.id, onsets, m.attempt.statuses]) };
+}
+
+async function resync() {
+  const { byHalf, digest, count } = await soloByHalf(resyncExcerpt);
+  console.log(`${dir}: solo ${count} фрагментів (${HALVES.join(', ')}), sha256 анотацій ${digest}; LISTEN_TOLERANCES ${JSON.stringify(LISTEN_TOLERANCES)}; A4 = ${A4}`);
+  console.log('');
+  printCriteria(HALVES.map((half) => ({ label: half, counts: byHalf[half].map((r) => r.counts) })));
+  console.log('');
+  for (const half of HALVES) {
+    const hash = createHash('sha256');
+    for (const r of byHalf[half]) hash.update(r.trace);
+    console.log(`Відбиток початків і станів подій (sha256), ${half}: ${hash.digest('hex').slice(0, 16)}`);
+  }
+}
+
 /** Команди за назвою (правило 5: таблиця, а не ланцюжок `if`). */
-const COMMANDS = Object.freeze({ stats, listen, tuner, onsets });
+const COMMANDS = Object.freeze({ stats, listen, tuner, onsets, sync, resync });
 
 const run = COMMANDS[/** @type {keyof typeof COMMANDS} */ (command)];
 if (!run) {

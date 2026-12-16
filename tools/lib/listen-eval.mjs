@@ -28,11 +28,13 @@ export function onsetsFromFrames(frames, tol) {
  * @param {import('../../src/domain/listening.js').ExpectedEvent[]} expected
  * @param {{ midi: number, t: number }[]} onsets
  * @param {import('../../src/domain/listening.js').ListenTolerances} tol
+ * @param {{ createAttempt: typeof createAttempt, match: typeof match }} [impl] реалізація `match`: за замовчуванням —
+ *   домен; відхилений варіант П5 передає свій знімок (tools/proto/resync-v1/eval.mjs)
  */
-export function runAttempt(expected, onsets, tol) {
-  let attempt = createAttempt(expected);
+export function runAttempt(expected, onsets, tol, impl = { createAttempt, match }) {
+  let attempt = impl.createAttempt(expected);
   const verdicts = onsets.map((onset) => {
-    const r = match(expected, attempt, onset.midi, tol);
+    const r = impl.match(expected, attempt, onset.midi, tol);
     attempt = r.attempt;
     return r.verdict;
   });
@@ -49,11 +51,12 @@ export function runAttempt(expected, onsets, tol) {
  * @param {import('../../src/domain/listening.js').ExpectedEvent[]} expected
  * @param {{ midi: number, t: number }[]} onsets
  * @param {import('../../src/domain/listening.js').ListenTolerances} tol
- * @param {{ fragments?: boolean }} [options] `fragments: false` — лише початок, що влучив (перше визначення,
- *   розділ 3 research: «не зіграна» нота лишалася в записі частинами; для відтворення старих цифр)
+ * @param {{ fragments?: boolean, impl?: Parameters<typeof runAttempt>[3] }} [options] `fragments: false` — лише початок,
+ *   що влучив (перше визначення, розділ 3 research: «не зіграна» нота лишалася в записі частинами; для відтворення
+ *   старих цифр); `impl` — реалізація `match`, як у `runAttempt`
  */
-export function mutationSensitivity(expected, onsets, tol, { fragments = true } = {}) {
-  const clean = runAttempt(expected, onsets, tol);
+export function mutationSensitivity(expected, onsets, tol, { fragments = true, impl } = {}) {
+  const clean = runAttempt(expected, onsets, tol, impl);
   const targets = expected
     .map((e, i) => i)
     .filter((i) => expected[i].required.length && clean.attempt.statuses[i] === 'hit');
@@ -70,7 +73,7 @@ export function mutationSensitivity(expected, onsets, tol, { fragments = true } 
     });
     for (const [kind, mutate] of Object.entries(MUTATIONS)) {
       const mutated = onsets.flatMap((o, k) => (hitBy.has(k) ? mutate(o) : [o]));
-      const { attempt } = runAttempt(expected, mutated, tol);
+      const { attempt } = runAttempt(expected, mutated, tol, impl);
       const key = /** @type {'missing' | 'wrong'} */ (kind);
       if (attempt.statuses[i] !== 'hit') result[key].found += 1;
       result[key].collateral += attempt.statuses.filter((s, j) => j !== i && s !== clean.attempt.statuses[j]).length;
