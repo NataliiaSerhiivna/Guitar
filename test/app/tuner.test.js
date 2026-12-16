@@ -19,8 +19,8 @@ function fakePitchStream() {
         return { stop: async () => void (stops += 1, (listener = null)) };
       },
     },
-    /** @param {number} hz */
-    emit: (hz) => listener?.({ hz, confidence: 0.99, t: 0 }),
+    /** @param {number} hz @param {{ t?: number, rms?: number }} [at] */
+    emit: (hz, { t = 0, rms = 0.5 } = {}) => listener?.({ hz, confidence: 0.99, rms, t }),
     stops: () => stops,
   };
 }
@@ -178,6 +178,39 @@ test('Tuner: два одночасні reloadSettings — старіше чит�
   await Promise.all([first, second]);
   mic.emit(midiToHz(noteNameToMidi('Eb2')));
   assert.equal(readings[0].target, 'Eb2', 'тюнер на останньому збереженому строї');
+});
+
+test('Tuner (П4): стан живе між подіями — згасання G3, де детектор чує G4, лишається 3-ю струною', async () => {
+  const { tuner, mic } = services();
+  /** @type {import('../../src/app/tuner.js').TunerReading[]} */
+  const readings = [];
+  await tuner.start((r) => readings.push(r));
+  const [g3, g4] = [midiToHz(noteNameToMidi('G3')), midiToHz(noteNameToMidi('G4'))];
+  [[g3, 0.5], [g3, 0.2], [g3, 0.05], [g4, 0.045], [g4, 0.045], [g4, 0.04]].forEach(([hz, rms], i) => mic.emit(hz, { t: 21 * i, rms }));
+  assert.deepEqual(readings.map((r) => r.string), [3, 3, 3, 3, 3, 3]);
+  // Нова підписка починає з чистого стану: перший G4 — уже 1-ша струна.
+  const fresh = services();
+  /** @type {import('../../src/app/tuner.js').TunerReading[]} */
+  const other = [];
+  await fresh.tuner.start((r) => other.push(r));
+  fresh.mic.emit(g4, { t: 0, rms: 0.045 });
+  assert.equal(other[0].string, 1);
+});
+
+test('Tuner (П4): зміна A4 скидає звучну ноту — вона рахувалась від старого еталона', async () => {
+  const { tuner, mic, manageSettings } = services();
+  /** @type {import('../../src/app/tuner.js').TunerReading[]} */
+  const readings = [];
+  const session = await tuner.start((r) => readings.push(r));
+  const g3 = midiToHz(noteNameToMidi('G3'));
+  [0.5, 0.2, 0.05].forEach((rms, i) => mic.emit(g3, { t: 21 * i, rms }));
+  await manageSettings.update({ a4: 415 });
+  await session.reloadSettings();
+  // G4 при A4 = 415 тихо, без паузи: стара звучна нота (G3 від 440) — це G#3 від 415, стрибок 11, і без
+  // скидання стан лишився б від іншого еталона; після скидання звучної ноти немає — показ як є, 1-ша струна.
+  mic.emit(midiToHz(noteNameToMidi('G4'), 415), { t: 63, rms: 0.045 });
+  assert.equal(readings.at(-1)?.string, 1);
+  assert.equal(readings.at(-1)?.target, 'E4');
 });
 
 test('Tuner: stop вимикає мікрофон', async () => {

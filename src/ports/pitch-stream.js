@@ -6,10 +6,11 @@
 /**
  * - `hz` — основна частота, Гц;
  * - `confidence` — 0…1, 1 − d'(τ) з YIN;
+ * - `rms` — рівень вікна, 0…1 (з YIN): за ним `trackOnset` і тюнер відрізняють нову атаку від згасання (ADR-0030);
  * - `t` — час звуку, мс, на годиннику аудіоконтексту (від його старту): так події з тим самим
  *   годинником, що й метроном (ADR-0007), порівнюються без зсуву.
  * Тиша й шум подій не дають.
- * @typedef {{ hz: number, confidence: number, t: number }} PitchEvent
+ * @typedef {{ hz: number, confidence: number, rms: number, t: number }} PitchEvent
  */
 
 /**

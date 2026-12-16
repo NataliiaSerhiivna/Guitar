@@ -65,6 +65,21 @@ test('Listen: фрагмент зіграно — курсор іде за но�
   assert.equal((await session.stop()).accuracy, 1);
 });
 
+test('Listen (П4, ADR-0030): правило продовження в «слухаю» не діє — згасання E4, де детектор чує E5, другий початок, як до П4', async () => {
+  const { mic, listen } = setup();
+  /** @type {import('../../src/app/listen.js').ListenProgress[]} */
+  const progress = [];
+  await listen.start(TAB, {}, (p) => progress.push(p));
+  const emit = mic.all.at(-1);
+  const frame = (/** @type {string} */ name, /** @type {number} */ db, /** @type {number} */ t) =>
+    emit?.({ hz: midiToHz(noteNameToMidi(name)), confidence: 0.99, rms: 10 ** (db / 20), t });
+  [['E4', -6], ['E4', -10], ['E4', -18], ['E4', -26], ['E5', -27], ['E5', -27], ['E5', -28], ['E5', -28]].forEach(([n, db], i) =>
+    frame(/** @type {string} */ (n), /** @type {number} */ (db), 21 * i));
+  // Правило відхилено для «слухаю» за `check` (ADR-0030): E5 — окремий початок, `match` зараховує його як «ще звучить».
+  // Тюнер те саме згасання згортає (test/app/tuner.test.js).
+  assert.deepEqual(progress.map((p) => p.verdict.kind), ['hit', 'ringing']);
+});
+
 test('Listen: фрагмент — лише виділені такти', async () => {
   const { mic, listen } = setup();
   /** @type {import('../../src/app/listen.js').ListenProgress[]} */

@@ -37,7 +37,7 @@ class PitchDetector extends AudioWorkletProcessor {
       this.window.set(this.ring.subarray(0, start), this.size - start);
       const pitch = detectPitch(this.window, sampleRate);
       // Час кінця вікна в мс на годиннику аудіоконтексту.
-      if (pitch) this.port.postMessage({ hz: pitch.hz, confidence: pitch.confidence, t: currentTime * 1000 });
+      if (pitch) this.port.postMessage({ hz: pitch.hz, confidence: pitch.confidence, rms: pitch.rms, t: currentTime * 1000 });
     }
     return true;
   }
