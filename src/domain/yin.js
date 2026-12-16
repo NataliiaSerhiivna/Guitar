@@ -42,10 +42,12 @@ export function yinFrame(sampleRate) {
 /**
  * Основна частота звуку у вікні або `null` (тиша, шум, звук поза межами).
  * `confidence` = 1 − d'(τ): 1 — ідеально періодичний сигнал, ближче до 1 − `threshold` — сумнівний.
+ * `rms` — рівень вікна (середньоквадратичне відліків, 0…1): за ним `trackOnset` і тюнер відрізняють нову
+ * атаку від згасання тієї самої ноти (ADR-0030). Рахується однаково для порога тиші і для події.
  * @param {ArrayLike<number>} samples відліки −1…1
  * @param {number} sampleRate Гц
  * @param {Partial<typeof YIN_DEFAULTS>} [options]
- * @returns {{ hz: number, confidence: number } | null}
+ * @returns {{ hz: number, confidence: number, rms: number } | null}
  */
 export function detectPitch(samples, sampleRate, options = {}) {
   const { minHz, maxHz, threshold, minRms } = { ...YIN_DEFAULTS, ...options };
@@ -56,7 +58,8 @@ export function detectPitch(samples, sampleRate, options = {}) {
 
   let energy = 0;
   for (let i = 0; i < n; i += 1) energy += samples[i] * samples[i];
-  if (Math.sqrt(energy / n) < minRms) return null;
+  const rms = Math.sqrt(energy / n);
+  if (rms < minRms) return null;
 
   // Крок 2: різницева функція на вікні довжиною n − tauMax (однаковій для всіх τ).
   const width = n - tauMax;
@@ -94,5 +97,5 @@ export function detectPitch(samples, sampleRate, options = {}) {
   }
   const hz = sampleRate / period;
   if (hz < minHz || hz > maxHz) return null;
-  return { hz, confidence: Math.max(0, Math.min(1, 1 - cmnd[tau])) };
+  return { hz, confidence: Math.max(0, Math.min(1, 1 - cmnd[tau])), rms };
 }

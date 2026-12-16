@@ -10,11 +10,14 @@ import {
   expectedSequence,
   isFinished,
   LISTEN_TOLERANCES,
+  levelRiseDb,
   match,
+  octaveContinuation,
   nextPass,
   summarize,
   trackOnset,
 } from '../../src/domain/listening.js';
+import { TUNER_TOLERANCES } from '../../src/domain/tuner.js';
 import { midiToHz, noteNameToMidi } from '../../src/domain/pitch.js';
 import { TUNINGS } from '../../src/domain/tuner.js';
 
@@ -314,6 +317,112 @@ test('trackOnset: ноти рахуються від A4 з налаштуван�
   const low = [0, 21, 42].map((t) => ({ hz: midiToHz(m('A4') - 0.6), t }));
   assert.deepEqual(onsets(low, { minFrames: 3 }).map((o) => o.midi), [m('G#4')]);
   assert.deepEqual(onsets(low, /** @type {any} */ ({ minFrames: 3, a4: midiToHz(m('A4') - 0.6) })).map((o) => o.midi), [m('A4')]);
+});
+
+// ── trackOnset: згасання на октаву (П4, ADR-0030) ─────────────────────────────────────────────────────
+
+// Правило продовження вмикає лише тюнер (`TUNER_TOLERANCES`); у «слухаю» його відхилено за `check` (ADR-0030).
+
+/** @param {Parameters<typeof onsets>[0]} fs @param {Parameters<typeof onsets>[1]} [opts] */
+const decayOnsets = (fs, opts = {}) => onsets(fs, { ...TUNER_TOLERANCES, ...opts });
+
+/**
+ * Кадри кожні 21 мс з рівнем: `[назва ноти | null, рівень дБ]`. Рівень — як `rms` з YIN (0 дБ = 1).
+ * @param {Array<[string | null, number]>} spec
+ */
+const leveled = (spec) =>
+  spec.flatMap(([name, db], i) => (name ? [{ hz: midiToHz(m(name)), t: 21 * i, rms: 10 ** (db / 20) }] : []));
+
+/** Згасання G3 → G4 з open-strings (research/guitarset.md, розділ 4): атака, спад, далі G4 тим самим рівнем. */
+const G3_DECAY = /** @type {Array<[string, number]>} */ ([['G3', -6], ['G3', -8], ['G3', -12], ['G3', -20], ['G3', -27]]);
+
+test('trackOnset (П4): згасання G3, на якому YIN чує G4 без паузи й без атаки, — один початок G3', () => {
+  const fs = leveled([...G3_DECAY, ['G4', -27.4], ['G4', -27.5], ['G4', -28], ['G4', -28], ['G4', -29]]);
+  assert.deepEqual(decayOnsets(fs).map((o) => o.midi), [m('G3')]);
+});
+
+test('trackOnset (П4): G3 → G4 → G3 на згасанні — теж один початок (повернення не новий щипок)', () => {
+  const fs = leveled([...G3_DECAY, ['G4', -27], ['G4', -27], ['G4', -28], ['G3', -28], ['G3', -28], ['G3', -29], ['G3', -29]]);
+  assert.deepEqual(decayOnsets(fs).map((o) => o.midi), [m('G3')]);
+});
+
+test('trackOnset (П4): справжня нова атака G3 → G4 без паузи (рівень зріс) — новий початок', () => {
+  const fs = leveled([...G3_DECAY, ['G4', -8], ['G4', -7], ['G4', -9], ['G4', -10]]);
+  assert.deepEqual(decayOnsets(fs).map((o) => o.midi), [m('G3'), m('G4')]);
+});
+
+test('trackOnset (П4): заглушена серія G4 (згасання G3) не ковтає справжньої атаки G4 без паузи — новий початок', () => {
+  // Такт 1 The Last of Us (браузер, П4): G3, на згасанні YIN чує G4, потім щипок G4 — та сама нота, пропуску немає.
+  const fs = leveled([...G3_DECAY, ['G4', -27], ['G4', -27], ['G4', -28], ['G4', -28], ['G4', -6], ['G4', -7], ['G4', -8]]);
+  assert.deepEqual(decayOnsets(fs).map((o) => o.midi), [m('G3'), m('G4')]);
+});
+
+test('trackOnset (П4): справжня нова атака G4 → G3 вниз на октаву — новий початок', () => {
+  const fs = leveled([['G4', -6], ['G4', -10], ['G4', -15], ['G4', -22], ['G3', -6], ['G3', -7], ['G3', -8]]);
+  assert.deepEqual(decayOnsets(fs).map((o) => o.midi), [m('G4'), m('G3')]);
+});
+
+test('trackOnset (П4): повторний щипок тієї самої ноти без паузи (рівень зріс) — новий початок', () => {
+  const fs = leveled([...G3_DECAY, ['A3', -27], ['G3', -6], ['G3', -7], ['G3', -8]]);
+  assert.deepEqual(decayOnsets(fs).map((o) => o.midi), [m('G3'), m('G3')]);
+});
+
+test('trackOnset (П4): поріг riseDb — зростання рівно на поріг уже атака, трохи менше — ні', () => {
+  const at = (/** @type {number} */ rise) => leveled([...G3_DECAY, ['G4', -27 + rise], ['G4', -27 + rise], ['G4', -27 + rise]]);
+  assert.equal(decayOnsets(at(6), { riseDb: 6 }).length, 2);
+  assert.equal(decayOnsets(at(5.9), { riseDb: 6 }).length, 1);
+});
+
+test('trackOnset (П4): стрибок не на октаву (11 і 13 півтонів) без атаки — новий початок, як і раніше', () => {
+  for (const other of ['F#4', 'G#4']) {
+    const fs = leveled([...G3_DECAY, [other, -27], [other, -27], [other, -28]]);
+    assert.deepEqual(decayOnsets(fs).map((o) => o.midi), [m('G3'), m(other)], other);
+  }
+});
+
+test('trackOnset (П4): після пропуску довшого за maxGapMs звучної ноти немає — G4 тихо — новий початок', () => {
+  const fs = leveled([...G3_DECAY, [null, 0], [null, 0], ['G4', -27], ['G4', -27], ['G4', -28]]);
+  assert.deepEqual(decayOnsets(fs).map((o) => o.midi), [m('G3'), m('G4')]);
+});
+
+test('trackOnset (П4): після пропуску стара нота не звучить, навіть якщо першу серію після нього обірвано', () => {
+  // G3, тиша, один кадр A3, потім тихий G4: без скидання G4 «продовжив» би G3, що звучав до тиші.
+  const fs = leveled([...G3_DECAY, [null, 0], [null, 0], ['A3', -27], ['G4', -27], ['G4', -27], ['G4', -28]]);
+  assert.deepEqual(decayOnsets(fs).map((o) => o.midi), [m('G3'), m('G4')]);
+});
+
+test('trackOnset (П4): атака, що наростає кілька кадрів (вікно YIN захоплює щипок не одразу), — новий початок', () => {
+  // Перший кадр G4 ще тихий (-26), атака видна на другому-третьому: рівень беремо з усіх minFrames кадрів.
+  const fs = leveled([...G3_DECAY, ['G4', -26], ['G4', -10], ['G4', -8], ['G4', -9]]);
+  assert.deepEqual(decayOnsets(fs).map((o) => o.midi), [m('G3'), m('G4')]);
+});
+
+test('trackOnset (П4): з допусками «слухаю» (LISTEN_TOLERANCES) правила немає — згасання G3 → G4 дає два початки, як на abf0b3e', () => {
+  const fs = leveled([...G3_DECAY, ['G4', -27.4], ['G4', -27.5], ['G4', -28], ['G4', -28], ['G4', -29]]);
+  assert.equal(LISTEN_TOLERANCES.continueDecay, false);
+  assert.deepEqual(onsets(fs).map((o) => o.midi), [m('G3'), m('G4')]);
+});
+
+test('trackOnset (П4): правило вимикає саме прапорець continueDecay — навіть із заданим порогом riseDb', () => {
+  const fs = leveled([...G3_DECAY, ['G4', -27.4], ['G4', -27.5], ['G4', -28], ['G4', -28], ['G4', -29]]);
+  assert.deepEqual(onsets(fs, { continueDecay: false, riseDb: 3 }).map((o) => o.midi), [m('G3'), m('G4')]);
+  assert.deepEqual(onsets(fs, { continueDecay: true, riseDb: 3 }).map((o) => o.midi), [m('G3')]);
+});
+
+test('trackOnset (П4): без рівня (подія без rms) — як до П4: G4 після G3 — новий початок', () => {
+  const fs = frames([['G3'], ['G3'], ['G3'], ['G3'], ['G4'], ['G4'], ['G4']]);
+  assert.deepEqual(decayOnsets(fs).map((o) => o.midi), [m('G3'), m('G4')]);
+});
+
+test('levelRiseDb і octaveContinuation: межі правила', () => {
+  assert.equal(levelRiseDb(0.1, 1), 20);
+  assert.equal(levelRiseDb(undefined, 1), null);
+  assert.equal(levelRiseDb(0, 1), null);
+  assert.equal(octaveContinuation(m('G3'), m('G4'), 0, 6), true);
+  assert.equal(octaveContinuation(m('G3'), m('G2'), 0, 6), true);
+  assert.equal(octaveContinuation(m('G3'), m('G5'), 0, 6), false, 'дві октави — поза правилом (рядок П4: ±12)');
+  assert.equal(octaveContinuation(null, m('G4'), 0, 6), false);
+  assert.equal(octaveContinuation(m('G3'), m('G4'), null, 6), false);
 });
 
 // ── Приватна фікстура: такти 1–4 «Мовчати» ─────────────────────────────────────────────────────────

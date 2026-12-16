@@ -47,6 +47,14 @@ for (const name of ['D2', 'E2', 'A2', 'D3', 'G3', 'B3', 'E4']) {
   });
 }
 
+test('YIN: rms — рівень вікна (синусоїда амплітуди a → a/√2), для trackOnset і тюнера (П4)', () => {
+  for (const a of [0.5, 0.05]) {
+    const result = detectPitch(sine(220, 48000, WINDOW, a), 48000);
+    assert.ok(result);
+    assert.ok(Math.abs(result.rms - a / Math.SQRT2) < 0.01 * a, `${result.rms}`);
+  }
+});
+
 test('YIN: тиша — null', () => {
   assert.equal(detectPitch(new Float32Array(WINDOW), 48000), null);
 });

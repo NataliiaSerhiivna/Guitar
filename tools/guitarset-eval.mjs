@@ -1,14 +1,25 @@
 // П4: детектор і «слухаю» на GuitarSet 1.1.0 (Zenodo 3371780, CC BY 4.0). Таблиці docs/research/guitarset.md.
-// Запуск: node tools/guitarset-eval.mjs <stats | listen> [тека]
+// Запуск: node tools/guitarset-eval.mjs <stats | listen | tuner | onsets> [тека] [--half tune|check] [--rise-db 3,6,10]
 //   stats  — опис анотацій без звуку: фрагменти, одиночні ноти й акорди, 3-тя струна, pitch_contour,
 //            обидві половини розподілу SPLIT;
 //   listen — лише фрагменти solo: той самий yinFrame + trackOnset + match, що в застосунку, на *_mic.wav;
 //            точність, пропуски, зайві, влучання на октаву (усі одиночні, 3-тя струна, акорди окремо) і похибка
-//            детектора в центах проти pitch_contour по струнах. Обидві половини SPLIT.
+//            детектора в центах проти pitch_contour по струнах. Обидві половини SPLIT;
+//   tuner  — лише solo: показ тюнера (як у застосунку: після П4 — `tunerStep`, до П4 — кожен кадр) проти
+//            pitch_contour на кадрах, де звучить рівно одна струна (П4, research/guitarset.md, розділ 6);
+//   onsets — лише solo, лише домен після П4: які початки прибрало б правило продовження (`octaveContinuation`,
+//            ADR-0030; поріг — `TUNER_TOLERANCES.riseDb`) — стрибок 0 чи 12 півтонів і чи є в анотації нота
+//            тієї самої висоти поруч. Це розбір, чому правило відхилено для «слухаю».
+// --half — лише одна половина розподілу: підбір П4 — лише на `tune`, `check` проганяється один раз наприкінці.
+// --rise-db — сітка підбору П4 (ADR-0030): «слухаю» з правилом продовження (`continueDecay`) і цим порогом, по
+// рядку на значення, кадри детектора рахуються один раз. Правило для «слухаю» відхилено за `check`, тож без
+// прапорця — допуски застосунку (без правила), і колонка — «—». З доменом до П4 правила немає взагалі. Відкинутий тюнер з медіаною (ADR-0031) —
+// tools/proto/tuner-median/eval.mjs.
 // Тека за замовчуванням — test/fixtures/private/guitarset (у git не потрапляє): .jams у ній або в annotation/,
 // *_mic.wav у ній або в audio_mono-mic/.
 // «До» П4 — та сама команда з доменом коміту abf0b3e: node tools/run-at-commit.mjs abf0b3e tools/guitarset-eval.mjs listen
 import { createHash } from 'node:crypto';
+import { parseArgs } from 'node:util';
 import { access, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
@@ -17,10 +28,32 @@ import {
 import { decodeWav } from './lib/wav.mjs';
 import { trackPitch } from './lib/pitch-track.mjs';
 import { onsetsFromFrames, runAttempt } from './lib/listen-eval.mjs';
+import { hasTunerStep, tunerReadings } from './lib/tuner-eval.mjs';
 import { LISTEN_TOLERANCES } from '../src/domain/listening.js';
+import * as tunerDomain from '../src/domain/tuner.js';
 import { yinFrame } from '../src/domain/yin.js';
 
-const [command, dir = 'test/fixtures/private/guitarset'] = process.argv.slice(2);
+/** Допуски тюнера (ADR-0031); у домені до П4 їх немає. @type {any} */
+const TUNER = /** @type {any} */ (tunerDomain).TUNER_TOLERANCES;
+
+const { values: flags, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { half: { type: 'string' }, 'rise-db': { type: 'string' } },
+});
+const [command, dir = 'test/fixtures/private/guitarset'] = positionals;
+/** Половини для прогону: обидві або одна з `--half`. */
+const HALVES = /** @type {('tune' | 'check')[]} */ (flags.half ? [flags.half] : ['tune', 'check']);
+if (!HALVES.every((h) => h === 'tune' || h === 'check')) {
+  console.error(`--half: tune або check, а не ${flags.half}`);
+  process.exit(2);
+}
+/** @type {(number | undefined)[]} */
+const RISE_GRID = flags['rise-db'] ? flags['rise-db'].split(',').map(Number) : [undefined];
+if (RISE_GRID.some((x) => x !== undefined && !Number.isFinite(x))) {
+  console.error(`--rise-db: числа через кому, а не ${flags['rise-db']}`);
+  process.exit(2);
+}
+const shown = (/** @type {number | undefined} */ x) => (x === undefined ? '—' : String(x));
 
 /** Усі .jams теки → фрагменти; будь-яка помилка зупиняє прогін і друкується разом з іншими. */
 async function loadAll(/** @type {string} */ root) {
@@ -97,61 +130,175 @@ async function firstExisting(/** @type {string[]} */ paths) {
 
 const A4 = 440;
 
-/** Прогін одного фрагмента solo: спроба «слухаю» і похибка кадрів у центах проти контуру. */
-async function listenExcerpt(/** @type {import('./lib/guitarset.mjs').GsExcerpt} */ x) {
+/** Кадри детектора фрагмента solo (той самий yinFrame, що в застосунку) і тривалість вікна, мс. */
+async function excerptFrames(/** @type {import('./lib/guitarset.mjs').GsExcerpt} */ x) {
   const wav = await firstExisting([join(dir, `${x.id}_mic.wav`), join(dir, 'audio_mono-mic', `${x.id}_mic.wav`)]);
   const { sampleRate, samples } = decodeWav(new Uint8Array(await readFile(wav)));
-  const frames = trackPitch(samples, sampleRate);
+  return { frames: trackPitch(samples, sampleRate), windowMs: (1000 * yinFrame(sampleRate).window) / sampleRate };
+}
+
+/** Прогін одного фрагмента solo: спроба «слухаю» на кожне значення сітки `riseDb` і похибка кадрів проти контуру. */
+async function listenExcerpt(/** @type {import('./lib/guitarset.mjs').GsExcerpt} */ x) {
+  const { frames, windowMs } = await excerptFrames(x);
   const { expected, meta } = expectedFromExcerpt(x);
-  const tol = { a4: A4, ...LISTEN_TOLERANCES };
-  const { attempt, summary } = runAttempt(expected, onsetsFromFrames(frames, tol), tol);
-  const windowMs = (1000 * yinFrame(sampleRate).window) / sampleRate;
-  return { parts: breakdown(meta, attempt), extras: summary.extras, cents: centsAgainstContour(frames, x.contours, windowMs) };
+  const runs = RISE_GRID.map((riseDb) => {
+    const tol = { a4: A4, ...LISTEN_TOLERANCES, ...(riseDb === undefined ? {} : { continueDecay: true, riseDb }) };
+    const onsets = onsetsFromFrames(frames, tol);
+    const { attempt, summary } = runAttempt(expected, onsets, tol);
+    return { parts: breakdown(meta, attempt), extras: summary.extras, trace: JSON.stringify([x.id, onsets, attempt.statuses]) };
+  });
+  return { runs, cents: centsAgainstContour(frames, x.contours, windowMs) };
+}
+
+/** Фрагменти solo вибраних половин, по половинах; прогрес — у stderr. */
+async function soloByHalf(/** @type {<T>(x: import('./lib/guitarset.mjs').GsExcerpt) => Promise<any>} */ run) {
+  const { excerpts, digest } = await loadAll(dir);
+  const solo = excerpts.filter((x) => x.mode === 'solo' && HALVES.includes(halfOf(x.player)));
+  /** @type {Record<string, any[]>} */
+  const byHalf = { tune: [], check: [] };
+  for (const [k, x] of solo.entries()) {
+    byHalf[halfOf(x.player)].push(await run(x));
+    if ((k + 1) % 30 === 0) console.error(`… ${k + 1}/${solo.length}`);
+  }
+  return { byHalf, digest, count: solo.length };
 }
 
 async function listen() {
-  const { excerpts, digest } = await loadAll(dir);
-  const solo = excerpts.filter((x) => x.mode === 'solo');
-  console.log(`${dir}: solo ${solo.length} фрагментів, sha256 анотацій ${digest}; LISTEN_TOLERANCES ${JSON.stringify(LISTEN_TOLERANCES)}; A4 = ${A4}`);
-  /** @type {Record<string, Awaited<ReturnType<typeof listenExcerpt>>[]>} */
-  const byHalf = { tune: [], check: [] };
-  for (const [k, x] of solo.entries()) {
-    byHalf[halfOf(x.player)].push(await listenExcerpt(x));
-    if ((k + 1) % 30 === 0) console.error(`… ${k + 1}/${solo.length}`);
-  }
+  const { byHalf, digest, count } = await soloByHalf(listenExcerpt);
+  console.log(`${dir}: solo ${count} фрагментів (${HALVES.join(', ')}), sha256 анотацій ${digest}; LISTEN_TOLERANCES ${JSON.stringify(LISTEN_TOLERANCES)}; A4 = ${A4}`);
 
-  const sum = (/** @type {Awaited<ReturnType<typeof listenExcerpt>>[]} */ rs, /** @type {'single' | 'g' | 'chord'} */ part) =>
-    rs.reduce((a, r) => ({ events: a.events + r.parts[part].events, hits: a.hits + r.parts[part].hits, octave: a.octave + r.parts[part].octave, skipped: a.skipped + r.parts[part].skipped }), { events: 0, hits: 0, octave: 0, skipped: 0 });
+  /** @param {any[]} rs @param {number} g @param {'single' | 'g' | 'chord'} part */
+  const sum = (rs, g, part) =>
+    rs.reduce((a, r) => {
+      const p = r.runs[g].parts[part];
+      return { events: a.events + p.events, hits: a.hits + p.hits, octave: a.octave + p.octave, skipped: a.skipped + p.skipped };
+    }, { events: 0, hits: 0, octave: 0, skipped: 0 });
   console.log('');
   console.log('### «Слухаю»: події solo');
   console.log('');
-  console.log('| Половина | Група | Подій | Влучено | Пропущено | Курсор не дійшов | Влучань на октаву (від влучених) | Зайвих (на весь фрагмент) |');
-  console.log('|---|---|---|---|---|---|---|---|');
-  for (const half of /** @type {const} */ (['tune', 'check'])) {
+  console.log('| Половина | riseDb | Група | Подій | Влучено | Пропущено | Курсор не дійшов | Влучань на октаву (від влучених) | Зайвих (на весь фрагмент) |');
+  console.log('|---|---|---|---|---|---|---|---|---|');
+  for (const half of HALVES) {
     const rs = byHalf[half];
-    const extras = rs.reduce((a, r) => a + r.extras, 0);
-    for (const [part, label] of /** @type {const} */ ([['single', 'одиночні, усі струни'], ['g', 'одиночні на 3-й струні (G)'], ['chord', 'акорди (поза MVP, ADR-0011)']])) {
-      const s = sum(rs, part);
-      console.log(`| ${half} (${SPLIT[half].join(', ')}) | ${label} | ${fmt(s.events)} | ${pct(s.hits, s.events)} | ${pct(s.skipped, s.events)} | ${pct(s.events - s.hits - s.skipped, s.events)} | ${pct(s.octave, s.hits)} | ${part === 'single' ? fmt(extras) : ''} |`);
+    for (const [g, riseDb] of RISE_GRID.entries()) {
+      const extras = rs.reduce((a, r) => a + r.runs[g].extras, 0);
+      for (const [part, label] of /** @type {const} */ ([['single', 'одиночні, усі струни'], ['g', 'одиночні на 3-й струні (G)'], ['chord', 'акорди (поза MVP, ADR-0011)']])) {
+        const s = sum(rs, g, part);
+        console.log(`| ${half} (${SPLIT[half].join(', ')}) | ${shown(riseDb)} | ${label} | ${fmt(s.events)} | ${pct(s.hits, s.events)} | ${pct(s.skipped, s.events)} | ${pct(s.events - s.hits - s.skipped, s.events)} | ${pct(s.octave, s.hits)} | ${part === 'single' ? fmt(extras) : ''} |`);
+      }
+    }
+  }
+
+  // Відбиток кожної події: початки нот (час, нота) і стан кожної очікуваної події в кожному фрагменті. Однаковий
+  // відбиток двох прогонів — збіг до події, а не лише відсотків (П4: «слухаю» без правила = abf0b3e).
+  console.log('');
+  for (const half of HALVES) {
+    for (const [g, riseDb] of RISE_GRID.entries()) {
+      const hash = createHash('sha256');
+      for (const r of byHalf[half]) hash.update(r.runs[g].trace);
+      console.log(`Відбиток початків і станів подій (sha256), ${half}, riseDb ${shown(riseDb)}: ${hash.digest('hex').slice(0, 16)}`);
     }
   }
 
   console.log('');
   console.log('### Детектор проти pitch_contour: кадри, де звучить рівно одна струна');
   console.log('');
-  console.log(`| Половина | Струна | Кадрів | Медіана |центів| | 90-й перцентиль |центів| | На октаву | Інша помилка (> ${OCTAVE_CENTS} центів) |`);
+  centsTable(byHalf, 'Половина', (half) => [{ label: half, pick: (r) => r.cents }]);
+}
+
+/**
+ * Таблиця похибки в центах по струнах: для кожної половини — групи рядків (підпис і які кадри брати з фрагмента).
+ * @param {Record<string, any[]>} byHalf
+ * @param {string} groupHeader
+ * @param {(half: string) => { label: string, pick: (r: any) => { string: number, cents: number }[] }[]} groups
+ */
+function centsTable(byHalf, groupHeader, groups) {
+  console.log(`| ${groupHeader} | Струна | Кадрів | Медіана |центів| | 90-й перцентиль |центів| | На октаву | Інша помилка (> ${OCTAVE_CENTS} центів) |`);
   console.log('|---|---|---|---|---|---|---|');
-  for (const half of /** @type {const} */ (['tune', 'check'])) {
-    const all = byHalf[half].flatMap((r) => r.cents);
-    for (const s of [1, 2, 3, 4, 5, 6, 0]) {
-      const c = centsStats(all.filter((x) => s === 0 || x.string === s).map((x) => x.cents));
-      console.log(`| ${half} | ${s === 0 ? 'усі' : `${s}${s === G_STRING ? ' (G)' : ''}`} | ${fmt(c.frames)} | ${c.median.toFixed(1)} | ${c.p90.toFixed(1)} | ${pct(c.octave, c.frames)} | ${pct(c.other, c.frames)} |`);
+  for (const half of HALVES) {
+    for (const { label, pick } of groups(half)) {
+      const all = byHalf[half].flatMap(pick);
+      for (const s of [1, 2, 3, 4, 5, 6, 0]) {
+        const c = centsStats(all.filter((x) => s === 0 || x.string === s).map((x) => x.cents));
+        console.log(`| ${label} | ${s === 0 ? 'усі' : `${s}${s === G_STRING ? ' (G)' : ''}`} | ${fmt(c.frames)} | ${c.median.toFixed(1)} | ${c.p90.toFixed(1)} | ${pct(c.octave, c.frames)} | ${pct(c.other, c.frames)} |`);
+      }
+    }
+  }
+}
+
+/** Тюнер на фрагменті solo: показ на кожен кадр з висотою проти контуру, лише кадри, де звучить рівно одна струна. */
+async function tunerExcerpt(/** @type {import('./lib/guitarset.mjs').GsExcerpt} */ x) {
+  const { frames, windowMs } = await excerptFrames(x);
+  const shownHz = new Map(tunerReadings(frames, tunerDomain.TUNINGS.standard, A4).map((r) => [r.t, r.hz]));
+  const asShown = frames.map((f) => ({ t: f.t, pitch: f.pitch ? { hz: /** @type {number} */ (shownHz.get(f.t)) } : null }));
+  return { cents: centsAgainstContour(asShown, x.contours, windowMs) };
+}
+
+async function tuner() {
+  const { byHalf, digest, count } = await soloByHalf(tunerExcerpt);
+  console.log(`${dir}: solo ${count} фрагментів (${HALVES.join(', ')}), sha256 анотацій ${digest}; ${hasTunerStep ? 'tunerStep (ADR-0031)' : 'tunerReading на кожен кадр (до П4)'}; ${TUNER ? `TUNER_TOLERANCES ${JSON.stringify(TUNER)}` : `LISTEN_TOLERANCES ${JSON.stringify(LISTEN_TOLERANCES)}`}; A4 = ${A4}`);
+  console.log('');
+  console.log('### Тюнер проти pitch_contour: показ на кадрах, де звучить рівно одна струна');
+  console.log('');
+  centsTable(byHalf, 'Половина', (half) => [{ label: half, pick: (r) => r.cents }]);
+}
+
+/**
+ * Початки, які прибирає правило продовження: різниця з початками без правила (допуски «слухаю»).
+ * Справжня нота — в анотації є нота тієї самої висоти (найближче ціле MIDI), що починається не далі `REAL_NOTE_MS`
+ * від початку серії (час кадру — кінець вікна, тож від нього віднімається пів вікна).
+ */
+const REAL_NOTE_MS = 80;
+async function onsetsExcerpt(/** @type {import('./lib/guitarset.mjs').GsExcerpt} */ x) {
+  const { frames, windowMs } = await excerptFrames(x);
+  const tol = { a4: A4, ...LISTEN_TOLERANCES };
+  const all = onsetsFromFrames(frames, tol);
+  const kept = new Set(onsetsFromFrames(frames, { ...tol, continueDecay: true, riseDb: TUNER.riseDb }).map((o) => `${o.t}:${o.midi}`));
+  /** @type {Record<string, number>} */
+  const counts = {};
+  /** @type {{ midi: number } | null} */
+  let previous = null;
+  for (const o of all) {
+    if (kept.has(`${o.t}:${o.midi}`)) {
+      previous = o;
+      continue;
+    }
+    const jump = previous ? Math.abs(o.midi - previous.midi) : -1;
+    const real = x.notes.some((n) => Math.round(n.midi) === o.midi && Math.abs(1000 * n.t - (o.t - windowMs / 2)) <= REAL_NOTE_MS);
+    const key = `${jump}|${real ? 'справжня' : 'немає в анотації'}`;
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
+  return { counts, total: all.length };
+}
+
+async function onsets() {
+  if (!TUNER) {
+    console.error('onsets — лише з доменом після П4 (немає TUNER_TOLERANCES)');
+    process.exit(2);
+  }
+  const { byHalf, digest, count } = await soloByHalf(onsetsExcerpt);
+  console.log(`${dir}: solo ${count} фрагментів (${HALVES.join(', ')}), sha256 анотацій ${digest}; LISTEN_TOLERANCES ${JSON.stringify(LISTEN_TOLERANCES)}; поріг правила riseDb ${TUNER.riseDb} (TUNER_TOLERANCES); справжня нота — та сама висота в анотації в межах ${REAL_NOTE_MS} мс`);
+  console.log('');
+  console.log('| Половина | Початків без правила | Прибрано | Стрибок від звучної ноти, півтонів | Нота в анотації | Скільки |');
+  console.log('|---|---|---|---|---|---|');
+  for (const half of HALVES) {
+    /** @type {Record<string, number>} */
+    const counts = {};
+    let total = 0;
+    for (const r of byHalf[half]) {
+      total += r.total;
+      for (const [k, n] of Object.entries(r.counts)) counts[k] = (counts[k] ?? 0) + n;
+    }
+    const removed = Object.values(counts).reduce((a, n) => a + n, 0);
+    for (const k of Object.keys(counts).sort()) {
+      const [jump, real] = k.split('|');
+      console.log(`| ${half} | ${fmt(total)} | ${fmt(removed)} | ${jump} | ${real} | ${fmt(counts[k])} |`);
     }
   }
 }
 
 /** Команди за назвою (правило 5: таблиця, а не ланцюжок `if`). */
-const COMMANDS = Object.freeze({ stats, listen });
+const COMMANDS = Object.freeze({ stats, listen, tuner, onsets });
 
 const run = COMMANDS[/** @type {keyof typeof COMMANDS} */ (command)];
 if (!run) {

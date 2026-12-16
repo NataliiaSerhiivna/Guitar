@@ -5,8 +5,9 @@ import { createAttempt, createOnsetState, match, summarize, trackOnset } from '.
 
 /**
  * Кадри запису (`trackPitch`) → початки нот, як у застосунку: кадри без висоти детектор не надсилає
- * (порт PitchStream), тож тут їх просто пропущено.
- * @param {{ t: number, pitch: { hz: number } | null }[]} frames
+ * (порт PitchStream), тож тут їх просто пропущено. Рівень `rms` передається, як у застосунку (П4, ADR-0030);
+ * з доменом до П4 його немає, і `trackOnset` його не читає.
+ * @param {{ t: number, pitch: { hz: number, rms?: number } | null }[]} frames
  * @param {{ a4: number } & import('../../src/domain/listening.js').ListenTolerances} tol
  */
 export function onsetsFromFrames(frames, tol) {
@@ -15,7 +16,7 @@ export function onsetsFromFrames(frames, tol) {
   const onsets = [];
   for (const { t, pitch } of frames) {
     if (!pitch) continue;
-    const r = trackOnset(state, { hz: pitch.hz, t }, tol);
+    const r = trackOnset(state, { hz: pitch.hz, t, rms: pitch.rms }, tol);
     state = r.state;
     if (r.onset) onsets.push(r.onset);
   }

@@ -104,8 +104,8 @@ sequenceDiagram
 
 ### 2. Практика (режим «слухаю»)
 ```
-Мікрофон → AudioWorklet (окремий потік) → YIN → PitchEvent{hz, confidence, t}
-→ Listen (лише читає A4 з settings): domain.trackOnset → початок ноти (ціле MIDI)
+Мікрофон → AudioWorklet (окремий потік) → YIN → PitchEvent{hz, confidence, rms, t}
+→ Listen (лише читає A4 з settings): domain.trackOnset → початок ноти (ціле MIDI; правило продовження згасання з ADR-0030 у «слухаю» вимкнене — `LISTEN_TOLERANCES.continueDecay`)
 → domain.match(expected, attempt, midi) → {hit | optional | ringing | extra} і новий стан спроби → UI (курсор, колір)
    expected = domain.expectedSequence(tab, такти) — висоти з domain.notePitch (ADR-0021), такти в порядку на папері (ADR-0024)
 → кінець фрагмента або «Стоп» → domain.summarize → UI (підсумок)
@@ -130,7 +130,7 @@ Listen нічого не записує; два одночасні старти 
 Обидва сховища пише лише Record (ADR-0028): узгодженість OPFS ↔ IndexedDB тримає порядок кроків в одному сервісі. Старт, зупинка, відновлення, видалення й список — однією чергою; частини одного запису — своїм ланцюжком. Ціна дописування на довгому записі — research/recording.md.
 
 ### 4. Тюнер
-Той самий PitchStream → Tuner (стрій і A4 читає з `settings`) → domain.tunerReading: найближча струна, відхилення в центах → UI.
+Той самий PitchStream → Tuner (стрій і A4 читає з `settings`) → domain.tunerStep (стан `trackOnset` з `TUNER_TOLERANCES` на підписку: кадр згасання на октаву згорнуто до звучної ноти, ADR-0030, ADR-0031) → tunerReading: найближча струна, відхилення в центах → UI.
 Зміни строю й A4 записує ManageSettings; тюнер підхоплює їх без перезапуску мікрофона (ADR-0022).
 
 Worklet (`src/adapters/audio/pitch-worklet.js`) завантажується через `?worker&url`: Vite збирає його разом з доменним YIN в один файл. `new URL(…, import.meta.url)` у production-збірці ламається (ADR-0021).

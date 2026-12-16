@@ -27,7 +27,10 @@ import { hzToMidi, notePitch } from './pitch.js';
  * - `lookahead` — на скільки обов'язкових подій уперед шукати зіграну ноту, перш ніж вважати її зайвою;
  * - `octaves` — на скільки октав (0, 1, 2) зіграна нота може відрізнятися від очікуваної й усе одно бути
  *   влучанням (рахується окремо): детектор на справжній гітарі помиляється на 1–2 октави (research);
- * - `ringEvents` — ноти скількох останніх влучених подій ще звучать і не вважаються зайвими.
+ * - `ringEvents` — ноти скількох останніх влучених подій ще звучать і не вважаються зайвими;
+ * - `continueDecay` — правило продовження згасання (`octaveContinuation`, ADR-0030) у `trackOnset`. У «слухаю»
+ *   вимкнено: на GuitarSet `check` воно прибирало справжні тихі повтори тієї самої ноти, і влучань ставало менше
+ *   (research/guitarset.md, розділ 6). Вмикає його тюнер (`TUNER_TOLERANCES`, ADR-0031) разом із порогом `riseDb`.
  */
 export const LISTEN_TOLERANCES = Object.freeze({
   centsTolerance: 50,
@@ -36,6 +39,7 @@ export const LISTEN_TOLERANCES = Object.freeze({
   lookahead: 3,
   octaves: 2,
   ringEvents: 1,
+  continueDecay: false,
 });
 
 /** @typedef {typeof LISTEN_TOLERANCES} ListenTolerances */
@@ -70,29 +74,86 @@ export function expectedSequence(tab, { fromBar = -Infinity, toBar = Infinity } 
 // ── Початки нот ────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * Стан розпізнавання початків: поточна серія кадрів з тією самою нотою.
- * @typedef {{ run: { midi: number, start: number, count: number } | null, lastT: number }} OnsetState
+ * Наскільки рівень зріс, дБ: від рівня кадру перед серією до найгучнішого кадру серії. `null`, якщо рівня
+ * немає (подія без `rms`) — тоді зростання невідоме.
+ * @param {number | undefined} before
+ * @param {number | undefined} peak
+ * @returns {number | null}
+ */
+export function levelRiseDb(before, peak) {
+  if (!(typeof before === 'number' && before > 0 && typeof peak === 'number' && peak > 0)) return null;
+  return 20 * Math.log10(peak / before);
+}
+
+/**
+ * Чи нова висота — продовження звучної ноти, а не новий початок (ADR-0030). Так, якщо одночасно:
+ * - звучна нота є (від її початку не було пропуску, довшого за `maxGapMs`, — це стежить той, хто викликає);
+ * - нова висота — та сама нота або рівно на октаву від неї (на згасанні YIN бачить 2-гу гармоніку: G3 → G4,
+ *   research/pitch.md, розділ 4), а потім може повернутися;
+ * - рівень не зріс на `riseDb` чи більше: нова атака (щипок) завжди гучніша за згасання.
+ * Без рівня (`rise` — `null`) — не продовження: поводимося, як до П4.
+ * Те саме правило бере тюнер (`tunerStep`), щоб октава оброблялася однаково.
+ * @param {number | null} soundingMidi звучна нота або `null`
+ * @param {number} midi нова висота, ціле MIDI
+ * @param {number | null} rise зростання рівня, дБ (`levelRiseDb`)
+ * @param {number} riseDb поріг атаки
+ */
+export function octaveContinuation(soundingMidi, midi, rise, riseDb) {
+  if (soundingMidi === null || rise === null || rise >= riseDb) return false;
+  const jump = Math.abs(midi - soundingMidi);
+  return jump === 0 || jump === 12;
+}
+
+/**
+ * Стан розпізнавання початків:
+ * - `run` — поточна серія кадрів з тією самою нотою; `before` — рівень кадру перед серією, `peak` — найгучніший
+ *   з перших `minFrames` кадрів серії; `quiet` — серію визнано продовженням звучної ноти (початку не дала);
+ * - `sounding` — нота останнього початку, доки немає пропуску (продовження на октаву її не змінює);
+ * - `lastT`, `lastRms` — час і рівень останнього кадру.
+ * @typedef {{
+ *   run: { midi: number, start: number, count: number, before: number | undefined, peak: number | undefined, quiet: boolean } | null,
+ *   sounding: number | null,
+ *   lastT: number,
+ *   lastRms: number | undefined,
+ * }} OnsetState
  */
 
 /** @returns {OnsetState} */
-export const createOnsetState = () => ({ run: null, lastT: -Infinity });
+export const createOnsetState = () => ({ run: null, sounding: null, lastT: -Infinity, lastRms: undefined });
+
+/** @param {number | undefined} a @param {number | undefined} b */
+const louder = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.max(a, b) : undefined);
 
 /**
  * Один кадр детектора → можливо, початок ноти. Початок — коли `minFrames` кадрів підряд (без пропуску,
  * довшого за `maxGapMs`) мають ту саму найближчу ноту в межах `centsTolerance`. Одна серія дає один початок;
  * та сама нота після пропуску (повторний щипок або згасання й новий звук) — новий початок.
+ * Виняток (ADR-0030), лише з `continueDecay` (тюнер; у «слухаю» вимкнено): серія тієї самої ноти, що звучить, або ноти на октаву від неї без пропуску і без
+ * зростання рівня на `riseDb` — продовження звучної ноти (згасання), а не початок. Така серія не ковтає справжньої
+ * атаки: кадр, гучніший за попередній на `riseDb`, починає нову серію (на згасанні G3 YIN чує G4, і щипок G4 без
+ * паузи — та сама нота; перевірка в браузері П4, такт 1 The Last of Us).
  * @param {OnsetState} state
- * @param {{ hz: number, t: number }} frame `PitchEvent` (порт PitchStream)
- * @param {{ a4: number } & Pick<ListenTolerances, 'centsTolerance' | 'minFrames' | 'maxGapMs'>} options
+ * @param {{ hz: number, t: number, rms?: number }} frame `PitchEvent` (порт PitchStream)
+ * @param {{ a4: number, riseDb?: number } & Pick<ListenTolerances, 'centsTolerance' | 'minFrames' | 'maxGapMs' | 'continueDecay'>} options
+ *   `riseDb` — поріг атаки, дБ; потрібен лише з `continueDecay` (без нього правило не діє: будь-яка серія — атака)
  * @returns {{ state: OnsetState, onset: { midi: number, t: number } | null }}
  */
-export function trackOnset(state, frame, { a4, centsTolerance, minFrames, maxGapMs }) {
+export function trackOnset(state, frame, { a4, centsTolerance, minFrames, maxGapMs, continueDecay, riseDb = -Infinity }) {
   const exact = hzToMidi(frame.hz, a4);
   const midi = Math.round(exact);
-  const continues = state.run !== null && frame.t - state.lastT <= maxGapMs && state.run.midi === midi;
-  if (Math.abs(100 * (exact - midi)) > centsTolerance) return { state: { run: null, lastT: frame.t }, onset: null };
-  const run = continues && state.run ? { ...state.run, count: state.run.count + 1 } : { midi, start: frame.t, count: 1 };
-  return { state: { run, lastT: frame.t }, onset: run.count === minFrames ? { midi, t: run.start } : null };
+  const gap = frame.t - state.lastT > maxGapMs;
+  const sounding = gap ? null : state.sounding;
+  const base = { sounding, lastT: frame.t, lastRms: frame.rms };
+  if (Math.abs(100 * (exact - midi)) > centsTolerance) return { state: { ...base, run: null }, onset: null };
+  const reattack = continueDecay && state.run?.quiet === true && (levelRiseDb(state.lastRms, frame.rms) ?? -Infinity) >= riseDb;
+  const continues = !gap && !reattack && state.run !== null && state.run.midi === midi;
+  const run =
+    continues && state.run
+      ? { ...state.run, count: state.run.count + 1, peak: state.run.count < minFrames ? louder(state.run.peak, frame.rms) : state.run.peak }
+      : { midi, start: frame.t, count: 1, before: gap ? undefined : state.lastRms, peak: frame.rms, quiet: false };
+  if (run.count !== minFrames) return { state: { ...base, run }, onset: null };
+  if (continueDecay && octaveContinuation(sounding, midi, levelRiseDb(run.before, run.peak), riseDb)) return { state: { ...base, run: { ...run, quiet: true } }, onset: null };
+  return { state: { ...base, run, sounding: midi }, onset: { midi, t: run.start } };
 }
 
 // ── Порівняння ─────────────────────────────────────────────────────────────────────────────────────
