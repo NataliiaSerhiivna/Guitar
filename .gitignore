@@ -6,8 +6,9 @@ test-results/
 .DS_Store
 *.log
 
-# Чужі таби та особисті записи не публікуємо
+# Чужі таби та особисті записи 
 test/fixtures/private/
+docs/defense*.md
 
 # Claude Code: у git лише спільні налаштування (.claude/settings.json)
 .claude/settings.local.json
